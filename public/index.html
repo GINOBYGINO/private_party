@@ -9,6 +9,11 @@
   <script src="/js/app-version.js"></script>
   <script src="/js/lobby-balls.js"></script>
   <script src="/js/final-settlement.js"></script>
+  <script src="/js/chiptune-audio.js"></script>
+  <script src="/js/reaction-host.js"></script>
+  <script src="/js/hot-potato-host.js"></script>
+  <script src="/js/guess-video-host.js"></script>
+  <script src="/js/balance-host.js"></script>
   <style>
     @keyframes hostPhaseIn {
       from { opacity: 0; transform: translateY(0.6rem) scale(0.99); }
@@ -39,15 +44,38 @@
     .game-card-selected {
       box-shadow: 0 0 0 2px rgb(251 191 36), 0 8px 24px rgba(251, 191, 36, 0.15);
     }
-    #teamScoreboard {
-      background: linear-gradient(135deg, rgba(249, 115, 22, 0.12) 0%, rgba(15, 23, 42, 0.9) 45%, rgba(56, 189, 248, 0.12) 100%);
-      box-shadow:
-        0 0 32px rgba(249, 115, 22, 0.15),
-        0 0 32px rgba(56, 189, 248, 0.15),
-        inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    #hpArena { position: relative; min-height: 55vh; }
+    .hp-player-card {
+      position: absolute; width: 6rem;
+      display: flex; flex-direction: column; align-items: center; gap: 0.15rem;
+      padding: 0.5rem; border-radius: 1rem;
+      border: 2px solid rgba(51,65,85,0.8); background: rgba(15,23,42,0.85);
+      transition: transform 0.2s, box-shadow 0.2s;
     }
-    .team-score-fox { text-shadow: 0 0 20px rgba(249, 115, 22, 0.5); }
-    .team-score-penguin { text-shadow: 0 0 20px rgba(56, 189, 248, 0.5); }
+    .hp-player-danger {
+      border-color: rgba(239,68,68,0.8);
+      box-shadow: 0 0 20px rgba(239,68,68,0.45);
+      animation: hp-pulse 0.6s ease-in-out infinite alternate;
+    }
+    @keyframes hp-pulse {
+      from { transform: scale(1); }
+      to { transform: scale(1.06); }
+    }
+    .hp-player-name { font-size: 0.65rem; color: #cbd5e1; max-width: 5.5rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .hp-player-score { font-size: 0.7rem; font-weight: 700; color: #34d399; }
+    .hp-bomb { display: flex; align-items: center; gap: 0.15rem; margin-top: 0.15rem; }
+    .hp-bomb-final .hp-bomb-icon { filter: drop-shadow(0 0 6px gold); }
+    .hp-bomb-timer { font-size: 0.85rem; font-weight: 800; color: #f87171; font-variant-numeric: tabular-nums; }
+    .hp-float-penalty {
+      position: absolute; top: -0.5rem; right: -0.25rem;
+      font-weight: 800; color: #f472b6; font-size: 0.9rem;
+      animation: hp-float-up 1.1s ease-out forwards;
+      pointer-events: none;
+    }
+    @keyframes hp-float-up {
+      from { opacity: 1; transform: translateY(0); }
+      to { opacity: 0; transform: translateY(-1.5rem); }
+    }
   </style>
 </head>
 <body class="min-h-screen bg-slate-950 text-slate-100 antialiased">
@@ -57,21 +85,6 @@
       <div class="min-w-0">
         <p class="text-xs uppercase tracking-[0.25em] text-amber-400/90">Party Games</p>
         <h1 class="text-xl font-bold text-white md:text-2xl">派對大廳</h1>
-      </div>
-      <!-- 隊伍計分板（置中強調） -->
-      <div id="teamScoreboard" class="hidden flex-col items-center gap-1 rounded-2xl border border-slate-600/60 px-6 py-2.5 md:flex-row md:gap-5 md:px-8 md:py-3">
-        <div class="flex items-center gap-2 team-score-fox">
-          <span class="text-2xl md:text-3xl">🦊</span>
-          <span id="foxScore" class="font-mono text-3xl font-black text-orange-400 md:text-4xl">0</span>
-        </div>
-        <div class="flex flex-col items-center">
-          <span class="text-xs font-bold uppercase tracking-widest text-slate-500">VS</span>
-          <span class="mt-0.5 rounded-full bg-slate-800/80 px-2.5 py-0.5 text-[10px] text-slate-400">第 <span id="gamesPlayedBadge">1</span> 局</span>
-        </div>
-        <div class="flex items-center gap-2 team-score-penguin">
-          <span id="penguinScore" class="font-mono text-3xl font-black text-sky-400 md:text-4xl">0</span>
-          <span class="text-2xl md:text-3xl">🐧</span>
-        </div>
       </div>
       <div class="flex items-center justify-end gap-4 md:gap-6">
         <div class="text-right">
@@ -128,6 +141,78 @@
               <option value="30">30 關</option>
             </select>
           </div>
+
+          <div id="reactionOptions" class="mt-4 hidden">
+            <label class="text-xs text-slate-400">反應大賽 — 遊玩組數</label>
+            <div id="reactionPresetBtns" class="mt-2 grid grid-cols-2 gap-2">
+              <button type="button" data-preset="test"
+                class="rx-preset-btn rounded-xl border border-slate-700 bg-slate-900 px-2 py-2 text-xs text-slate-300 hover:border-amber-500 transition">
+                1 組（測試）
+              </button>
+              <button type="button" data-preset="short"
+                class="rx-preset-btn rounded-xl border border-slate-700 bg-slate-900 px-2 py-2 text-xs text-slate-300 hover:border-amber-500 transition">
+                3 組
+              </button>
+              <button type="button" data-preset="normal"
+                class="rx-preset-btn rounded-xl border border-amber-500/60 bg-amber-950/30 px-2 py-2 text-xs text-amber-200 transition">
+                5 組
+              </button>
+              <button type="button" data-preset="long"
+                class="rx-preset-btn rounded-xl border border-slate-700 bg-slate-900 px-2 py-2 text-xs text-slate-300 hover:border-amber-500 transition">
+                10 組
+              </button>
+            </div>
+            <p id="reactionPresetDesc" class="mt-2 text-xs text-slate-500">目前選擇：5 組數字</p>
+          </div>
+
+          <div id="hotPotatoOptions" class="mt-4 hidden">
+            <label class="text-xs text-slate-400">燙手山芋 — 遊戲時間</label>
+            <select id="hpDurationSelect"
+              class="mt-1 w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white focus:border-amber-500 focus:outline-none">
+              <option value="45">45 秒</option>
+              <option value="60" selected>60 秒</option>
+              <option value="90">90 秒</option>
+              <option value="120">120 秒</option>
+            </select>
+            <label class="mt-3 block text-xs text-slate-400">炸彈數量</label>
+            <div class="mt-1 flex items-center gap-2">
+              <button type="button" id="hpBombDecBtn"
+                class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-slate-600 bg-slate-800 text-xl font-bold text-white hover:border-amber-500 hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-40"
+                aria-label="減少炸彈">−</button>
+              <p id="hpBombCountValue"
+                class="flex-1 rounded-xl border border-slate-700 bg-slate-900 py-2 text-center font-mono text-lg font-bold tabular-nums text-amber-200">
+                3 顆
+              </p>
+              <button type="button" id="hpBombIncBtn"
+                class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-slate-600 bg-slate-800 text-xl font-bold text-white hover:border-amber-500 hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-40"
+                aria-label="增加炸彈">+</button>
+            </div>
+            <p class="mt-2 text-xs text-slate-500">最後一顆為死神炸彈，結束前倒數會隱藏</p>
+          </div>
+
+          <div id="balanceOptions" class="mt-4 hidden">
+            <label class="text-xs text-slate-400">平衡挑戰 — 遊戲時間</label>
+            <select id="balDurationSelect"
+              class="mt-1 w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white focus:border-cyan-500 focus:outline-none">
+              <option value="45">45 秒</option>
+              <option value="60">60 秒</option>
+              <option value="90" selected>90 秒</option>
+              <option value="120">120 秒</option>
+            </select>
+            <p class="mt-2 text-xs text-slate-500">平放手機校準後，傾斜控制移動；安全區會縮小並漂移</p>
+          </div>
+
+          <div id="guessVideoOptions" class="mt-4 hidden">
+            <label class="text-xs text-slate-400">猜猜短片 — 題數</label>
+            <select id="gvRoundsSelect"
+              class="mt-1 w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white focus:border-amber-500 focus:outline-none">
+              <option value="3">3 題</option>
+              <option value="5" selected>5 題</option>
+              <option value="8">8 題</option>
+              <option value="10">10 題</option>
+            </select>
+            <p id="gvRosterHint" class="mt-2 text-xs text-slate-500">名單筆數：0（本地檔）</p>
+          </div>
         </div>
 
         <!-- 開始按鈕固定區 -->
@@ -159,12 +244,10 @@
             <p id="roundLabel" class="text-2xl font-bold text-white">第 1 / 10 關</p>
             <p id="timerBig" class="font-mono text-5xl font-black text-amber-300">20</p>
           </div>
-          <div class="mt-6 flex flex-col items-center gap-4 md:flex-row">
-            <div id="targetSwatch" class="h-40 w-full max-w-md rounded-2xl border border-slate-700 md:w-1/2"></div>
-            <div class="text-center md:text-left">
-              <p id="targetRgb" class="font-mono text-lg text-white"></p>
-              <p id="targetHex" class="font-mono text-sm text-slate-400"></p>
-            </div>
+          <div class="mt-6 flex flex-col items-center justify-center gap-3 rounded-2xl border border-slate-700/60 bg-slate-950/40 px-6 py-10 text-center">
+            <p class="text-4xl">🎨</p>
+            <p class="text-lg font-semibold text-white">目標色僅顯示在玩家手機</p>
+            <p class="text-sm text-slate-400">請玩家用手機相機尋找顏色，避免掃描主螢幕</p>
           </div>
         </div>
         <div class="rounded-2xl border border-slate-800 bg-slate-900/60 p-6">
@@ -196,15 +279,288 @@
     </div>
   </div>
 
+  <!-- 反應大賽遊戲畫面 -->
+  <div id="reactionPanel" class="hidden flex-col h-screen overflow-hidden">
+    <!-- 主體：左側題目 + 右側玩家狀態 -->
+    <div class="flex min-h-0 flex-1 overflow-hidden">
+      <!-- 左側題目區 -->
+      <div class="flex flex-col flex-1 min-w-0 p-4 gap-3">
+
+        <!-- 教學階段（含倒數 + 校準進度 + 確認按鈕） -->
+        <div id="rxCalibPhase" class="flex flex-1 flex-col items-center justify-center text-center gap-4">
+          <div>
+            <p class="text-5xl">⚡</p>
+            <h2 class="mt-3 text-2xl font-bold text-white">教學關卡</h2>
+            <p class="mt-1 text-sm text-slate-400">玩家正在閱讀說明，系統即將開始倒數…</p>
+          </div>
+
+          <!-- 倒數數字 -->
+          <div class="my-2">
+            <p id="rxHostCountdown" class="font-black tabular-nums text-white leading-none"
+              style="font-size:clamp(3rem,10vw,6rem); min-height:5rem"></p>
+            <p id="rxHostCountdownHint" class="mt-2 text-slate-400 text-sm">等待倒數…</p>
+          </div>
+
+          <!-- 校準進度 -->
+          <p id="rxHostCalibProgress" class="text-amber-300 text-base">校準進度：0 / ? 人完成</p>
+
+          <!-- 操作按鈕 -->
+          <div class="flex flex-col gap-3 mt-2 w-full max-w-xs">
+            <button id="rxStartTutorialBtn" type="button"
+              class="rounded-xl border border-cyan-600/60 bg-cyan-900/35 py-2 text-sm font-semibold text-cyan-100 hover:bg-cyan-800/50 transition">
+              開始教學倒數
+            </button>
+            <button id="rxConfirmStartBtn" type="button" disabled
+              class="rounded-xl bg-emerald-500 py-3 text-lg font-bold text-slate-950 hover:bg-emerald-400
+                     disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-500 transition">
+              開始遊戲（等待教學完成）
+            </button>
+            <button id="rxSkipTutorialBtn" type="button"
+              class="rounded-xl border border-slate-600 bg-slate-800/60 py-2 text-sm font-semibold text-slate-300 hover:bg-slate-700 transition">
+              跳過教學，直接開始
+            </button>
+          </div>
+        </div>
+
+        <!-- 看牌階段 -->
+        <div id="rxMemorizePhase" class="hidden flex flex-1 flex-col">
+          <div class="flex items-center justify-between mb-3">
+            <p id="rxHostGroup" class="font-semibold text-amber-300"></p>
+            <p id="rxGroupProgress" class="text-sm font-semibold text-cyan-300"></p>
+            <p id="rxMemorizeTimer" class="text-sm text-slate-400"></p>
+          </div>
+          <div class="flex-1 overflow-y-auto">
+            <p class="mb-2 text-xs text-slate-500">各玩家數字</p>
+            <ul id="rxNumbersList" class="grid grid-cols-2 gap-2 lg:grid-cols-3"></ul>
+          </div>
+        </div>
+
+        <!-- 出題階段 -->
+        <div id="rxRoundPhase" class="hidden flex flex-1 flex-col">
+          <!-- 單題倒數條 -->
+          <div class="shrink-0 mb-3">
+            <div class="flex items-center justify-between text-xs text-slate-400 mb-1">
+              <span>本題剩餘</span>
+              <span id="rxRoundGroupHint" class="text-cyan-400 font-semibold"></span>
+              <span id="rxRoundSec" class="font-mono text-amber-300 text-lg font-bold">5</span>
+            </div>
+            <div class="h-3 w-full rounded-full bg-slate-800 overflow-hidden">
+              <div id="rxRoundBar" class="h-full rounded-full transition-all duration-100" style="width:100%;background:#f59e0b"></div>
+            </div>
+          </div>
+          <!-- 題目提示列 -->
+          <div class="flex items-center justify-between gap-2">
+            <div id="rxQuestionHint" class="hidden flex-1 text-center font-bold px-4 py-2 rounded-xl border text-base"></div>
+            <span id="rxRapidFireBadge" class="hidden shrink-0 rounded-full bg-rose-600 px-3 py-1 text-sm font-bold text-white animate-pulse">⚡ 極速模式</span>
+          </div>
+          <!-- 題目內容 -->
+          <div id="rxQuestionArea" class="flex flex-1 items-center justify-center rounded-2xl border border-slate-700 bg-slate-900/60 p-4 min-h-[40vh]">
+          </div>
+        </div>
+
+        <!-- 結果階段 -->
+        <div id="rxResultPhase" class="hidden flex flex-1 flex-col items-center justify-center text-center p-6 rounded-2xl border border-purple-900/35 bg-slate-900/60">
+          <p class="text-sm text-slate-400 mb-2">本題結果</p>
+          <p id="rxResultMsg" class="text-2xl font-bold text-white"></p>
+          <ul id="rxElimList" class="mt-4 space-y-1 text-sm"></ul>
+        </div>
+
+      </div>
+
+      <!-- 右側玩家狀態格 -->
+      <aside class="shrink-0 w-52 lg:w-64 border-l border-slate-800 bg-slate-900/80 p-3 overflow-y-auto">
+        <p class="text-xs font-medium text-slate-500 mb-2">玩家狀態</p>
+        <div id="rxPlayerGrid" class="grid grid-cols-2 gap-2"></div>
+      </aside>
+    </div>
+
+    <!-- 底部：主機強制結束按鈕 -->
+    <div class="shrink-0 border-t border-slate-800 bg-slate-950/80 px-4 py-2 flex justify-end gap-3">
+      <button id="rxEndGameBtn" type="button"
+        class="rounded-xl border border-rose-700/50 bg-rose-700/20 px-4 py-2 text-sm font-semibold text-rose-200 hover:bg-rose-700/40">
+        結束遊戲
+      </button>
+    </div>
+  </div>
+
+  <!-- 燙手山芋遊戲畫面 -->
+  <div id="hotPotatoPanel" class="hidden flex-col h-screen overflow-hidden">
+    <div class="shrink-0 border-b border-slate-800 px-4 py-3 flex items-center justify-between">
+      <div>
+        <p class="text-xs uppercase tracking-wider text-rose-400/90">進行中</p>
+        <h2 class="text-xl font-bold text-white">燙手山芋</h2>
+      </div>
+      <div class="text-right">
+        <p class="text-xs text-slate-500">剩餘時間</p>
+        <p id="hpGameSec" class="font-mono text-3xl font-black text-amber-300">60</p>
+        <p id="hpBombInfo" class="text-xs text-slate-400 mt-1"></p>
+      </div>
+    </div>
+
+    <div id="hpSpawnToast" class="hidden shrink-0 mx-4 mt-2 rounded-xl border border-amber-600/50 bg-amber-950/50 px-4 py-2 text-center text-sm font-semibold text-amber-100"></div>
+    <div id="hpPassToast" class="hidden shrink-0 mx-4 mt-1 rounded-xl border border-cyan-700/40 bg-cyan-950/40 px-4 py-1 text-center text-xs text-cyan-100"></div>
+
+    <div class="flex min-h-0 flex-1 flex-col p-4">
+      <div id="hpTutorialPhase" class="flex flex-1 flex-col items-center justify-center text-center gap-4">
+        <p class="text-5xl">💣</p>
+        <h2 class="text-2xl font-bold text-white">教學關卡</h2>
+        <p class="text-sm text-slate-400">空手加分、持彈停分、亂晃扣分</p>
+        <p id="hpHostCountdown" class="font-black tabular-nums text-white leading-none"
+          style="font-size:clamp(3rem,10vw,6rem);min-height:4rem"></p>
+        <p id="hpHostCountdownHint" class="text-slate-400 text-sm">等待倒數…</p>
+        <p id="hpHostCalibProgress" class="text-amber-300">校準進度：0 / ? 人完成</p>
+        <div class="flex flex-col gap-3 w-full max-w-xs mt-2">
+          <button id="hpStartTutorialBtn" type="button"
+            class="rounded-xl border border-cyan-600/60 bg-cyan-900/35 py-2 text-sm font-semibold text-cyan-100 hover:bg-cyan-800/50 transition">
+            開始教學倒數
+          </button>
+          <button id="hpConfirmStartBtn" type="button" disabled
+            class="rounded-xl bg-emerald-500 py-3 text-lg font-bold text-slate-950 disabled:bg-slate-700 disabled:text-slate-500">
+            開始遊戲（等待教學完成）
+          </button>
+          <button id="hpSkipTutorialBtn" type="button"
+            class="rounded-xl border border-slate-600 bg-slate-800/60 py-2 text-sm text-slate-300">
+            跳過教學，直接開始
+          </button>
+        </div>
+      </div>
+
+      <div id="hpPlayPhase" class="hidden flex-1 min-h-0">
+        <div id="hpArena" class="w-full h-full rounded-2xl border border-slate-700 bg-slate-900/50"></div>
+      </div>
+    </div>
+
+    <div class="shrink-0 border-t border-slate-800 px-4 py-2 flex justify-end">
+      <button id="hpEndGameBtn" type="button"
+        class="rounded-xl border border-rose-700/50 bg-rose-700/20 px-4 py-2 text-sm font-semibold text-rose-200">
+        結束遊戲
+      </button>
+    </div>
+  </div>
+
+  <!-- 平衡挑戰 -->
+  <div id="balancePanel" class="hidden flex-col h-screen overflow-hidden">
+    <div class="shrink-0 border-b border-slate-800 px-4 py-3 flex items-center justify-between">
+      <div>
+        <p class="text-xs uppercase tracking-wider text-cyan-400/90">進行中</p>
+        <h2 class="text-xl font-bold text-white">平衡挑戰</h2>
+      </div>
+      <div class="text-right">
+        <p class="text-xs text-slate-500">剩餘時間</p>
+        <p id="balGameSec" class="font-mono text-3xl font-black text-cyan-300">90</p>
+        <p class="text-xs text-slate-400 mt-1">存活 <span id="balAliveCount" class="text-emerald-300 font-bold">0</span> 人</p>
+      </div>
+    </div>
+
+    <div id="balElimToast" class="hidden shrink-0 mx-4 mt-2 rounded-xl border border-rose-600/50 bg-rose-950/50 px-4 py-2 text-center text-sm font-semibold text-rose-100"></div>
+
+    <div class="flex min-h-0 flex-1 overflow-hidden">
+      <div class="flex min-h-0 flex-1 flex-col p-4">
+        <div id="balHostTutorialPhase" class="flex flex-1 flex-col items-center justify-center text-center gap-4">
+          <p class="text-5xl">⚖️</p>
+          <h2 class="text-2xl font-bold text-white">教學關卡</h2>
+          <p class="text-sm text-slate-400">請玩家拿起手機校準，並確認傾斜與氣泡方向</p>
+          <p id="balHostCountdown" class="font-black tabular-nums text-white leading-none"
+            style="font-size:clamp(3rem,10vw,6rem);min-height:4rem"></p>
+          <p id="balHostCountdownHint" class="text-slate-400 text-sm">玩家拿起手機建立零點並試傾斜後確認</p>
+          <p id="balHostCalibProgress" class="text-cyan-300">校準進度：0 / ? 人完成</p>
+          <div class="flex flex-col gap-3 w-full max-w-xs mt-2">
+            <button id="balStartTutorialBtn" type="button"
+              class="rounded-xl border border-slate-600 bg-slate-800/60 py-2 text-sm text-slate-300 hover:bg-slate-700/60 transition">
+              全部重新校準
+            </button>
+            <button id="balConfirmStartBtn" type="button" disabled
+              class="rounded-xl bg-emerald-500 py-3 text-lg font-bold text-slate-950 disabled:bg-slate-700 disabled:text-slate-500">
+              開始遊戲（等待教學完成）
+            </button>
+            <button id="balSkipTutorialBtn" type="button"
+              class="rounded-xl border border-slate-600 bg-slate-800/60 py-2 text-sm text-slate-300">
+              跳過教學，直接開始
+            </button>
+          </div>
+        </div>
+
+        <div id="balHostPlayPhase" class="hidden flex-1 min-h-0 relative">
+          <canvas id="balanceArena" class="w-full h-full rounded-2xl border border-slate-700 bg-slate-950"></canvas>
+          <div id="balHostPlayCountdownWrap"
+            class="hidden pointer-events-none absolute inset-0 flex flex-col items-center justify-center rounded-2xl bg-slate-950/70">
+            <p id="balHostPlayCountdown" class="font-black tabular-nums text-cyan-300 leading-none"
+              style="font-size:clamp(4rem,12vw,8rem)">3</p>
+            <p id="balHostPlayCountdownHint" class="mt-3 text-sm text-slate-300"></p>
+          </div>
+        </div>
+      </div>
+
+      <aside class="hidden w-52 shrink-0 border-l border-slate-800 bg-slate-950/80 p-3 md:block overflow-y-auto">
+        <p class="text-xs uppercase tracking-wider text-slate-500">存活榜</p>
+        <ul id="balAliveList" class="mt-2 space-y-1 text-xs"></ul>
+      </aside>
+    </div>
+
+    <div class="shrink-0 border-t border-slate-800 px-4 py-2 flex justify-end">
+      <button id="balEndGameBtn" type="button"
+        class="rounded-xl border border-rose-700/50 bg-rose-700/20 px-4 py-2 text-sm font-semibold text-rose-200">
+        結束遊戲
+      </button>
+    </div>
+  </div>
+
+  <div id="guessVideoPanel" class="hidden flex-col h-screen overflow-hidden">
+    <div class="shrink-0 border-b border-slate-800 px-4 py-3 flex items-center justify-between">
+      <div>
+        <p class="text-xs uppercase tracking-wider text-cyan-400/90">進行中</p>
+        <h2 class="text-xl font-bold text-white">猜猜短片</h2>
+      </div>
+      <div class="text-right">
+        <p id="gvRoundMeta" class="text-sm text-amber-300">第 0 / 0 題</p>
+        <p class="text-xs text-slate-500">不限時作答，主機揭曉</p>
+      </div>
+    </div>
+    <div class="flex min-h-0 flex-1 gap-4 p-4">
+      <div class="flex-1 rounded-2xl border border-slate-800 bg-slate-900/60 p-4">
+        <p class="text-xs text-slate-500">本題正確答案（主機即時選擇）</p>
+        <div id="gvAnswerOptions" class="mt-3 grid grid-cols-2 gap-2"></div>
+        <p id="gvHostStatus" class="mt-3 text-sm text-cyan-200"></p>
+        <p id="gvRoundResult" class="mt-2 text-sm text-amber-200"></p>
+        <div class="mt-4 flex gap-2">
+          <button id="gvOpenRoundBtn" type="button"
+            class="rounded-xl bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-950">
+            開始本題
+          </button>
+          <button id="gvRevealBtn" type="button"
+            class="rounded-xl bg-amber-500 px-4 py-2 text-sm font-semibold text-slate-950" disabled>
+            公布正解
+          </button>
+          <button id="gvNextRoundBtn" type="button"
+            class="rounded-xl border border-cyan-600/60 bg-cyan-900/30 px-4 py-2 text-sm font-semibold text-cyan-100" disabled>
+            下一題
+          </button>
+        </div>
+      </div>
+      <aside class="w-80 shrink-0 rounded-2xl border border-slate-800 bg-slate-900/60 p-4">
+        <p class="text-xs text-slate-500">作答進度</p>
+        <p id="gvSubmitProgress" class="mt-2 text-sm text-emerald-300">已作答 0 / 0</p>
+        <ul id="gvSubmissionList" class="mt-3 max-h-48 space-y-2 overflow-y-auto text-sm"></ul>
+        <p class="mt-4 text-xs text-slate-500">總分榜</p>
+        <ul id="gvRankingList" class="mt-2 max-h-44 space-y-2 overflow-y-auto text-sm"></ul>
+      </aside>
+    </div>
+    <div class="shrink-0 border-t border-slate-800 px-4 py-2 flex justify-end">
+      <button id="gvEndGameBtn" type="button"
+        class="rounded-xl border border-rose-700/50 bg-rose-700/20 px-4 py-2 text-sm font-semibold text-rose-200">
+        結束遊戲
+      </button>
+    </div>
+  </div>
+
   <div id="endPanel" class="fixed inset-0 z-[60] hidden flex-col items-center justify-center overflow-y-auto bg-slate-950/95 px-4 py-10 text-center backdrop-blur-sm">
     <h2 id="endTitle" class="text-2xl font-bold text-emerald-200 md:text-3xl">遊戲結束</h2>
     <p id="endMessage" class="mt-2 max-w-md text-slate-300"></p>
-    <div id="endTeamResult" class="mt-6 hidden w-full max-w-md"></div>
-    <p class="mt-6 text-xs font-medium uppercase tracking-wider text-slate-500">個人總分</p>
+    <p class="mt-6 text-xs font-medium uppercase tracking-wider text-slate-500">總分排行榜</p>
     <ul id="finalRanking" class="mx-auto mt-3 w-full max-w-md space-y-2 text-left text-sm"></ul>
     <button id="backLobbyBtn" type="button"
       class="mt-8 hidden rounded-xl bg-amber-500 px-8 py-3 font-bold text-slate-950 hover:bg-amber-400">
-      回到派對大廳
+      結束並回到大廳
     </button>
   </div>
 
@@ -221,9 +577,17 @@
 
       const partyLobby = el("partyLobby");
       const gamePanel = el("gamePanel");
+      const reactionPanel = el("reactionPanel");
+      const hotPotatoPanel = el("hotPotatoPanel");
+      const balancePanel = el("balancePanel");
+      const guessVideoPanel = el("guessVideoPanel");
       const endPanel = el("endPanel");
       const ballArena = el("ballArena");
-      const lobbyBalls = new LobbyBalls(ballArena);
+      const lobbyBalls = new LobbyBalls(ballArena, {
+        onKickPlayer: function (playerId) {
+          socket.emit("host:kick_player", { playerId: playerId });
+        },
+      });
       lobbyBalls.start();
 
       let selectedGameId = "color-hunt";
@@ -232,35 +596,131 @@
       let maxRounds = 30;
       let roundEndsAt = 0;
       let timerHandle = null;
-      let audioCtx = null;
       let gamesCatalog = [];
-      let lastTeamScores = { fox: 0, penguin: 0 };
       let settlementPlaying = false;
       let pendingReturnLobby = false;
       let settlementSafetyTimer = null;
+      let selectedReactionPreset = "normal";
+      let reactionConfigs = {};
+      let guessVideoRounds = 5;
 
       const gameCards = el("gameCards");
       const totalRoundsSelect = el("totalRoundsSelect");
       const colorHuntOptions = el("colorHuntOptions");
+      const reactionOptions = el("reactionOptions");
+      const hotPotatoOptions = el("hotPotatoOptions");
+      const balanceOptions = el("balanceOptions");
+      const balDurationSelect = el("balDurationSelect");
+      const guessVideoOptions = el("guessVideoOptions");
+      const gvRoundsSelect = el("gvRoundsSelect");
+      const hpDurationSelect = el("hpDurationSelect");
+      const hpBombDecBtn = el("hpBombDecBtn");
+      const hpBombIncBtn = el("hpBombIncBtn");
+      const hpBombCountValue = el("hpBombCountValue");
       const startBtn = el("startBtn");
       const hostError = el("hostError");
 
+      // 初始化 ReactionHost
+      if (window.ReactionHost) {
+        ReactionHost.init(socket, { playBeep, escapeHtml, audio: window.ChiptuneAudio });
+      }
+      if (window.HotPotatoHost) {
+        HotPotatoHost.init(socket, { audio: window.ChiptuneAudio });
+      }
+      if (window.GuessVideoHost) {
+        GuessVideoHost.init(socket);
+      }
+      if (window.BalanceHost) {
+        BalanceHost.init(socket, { audio: window.ChiptuneAudio });
+      }
+
+      // 反應大賽 preset 按鈕
+      const reactionPresetBtns = el("reactionPresetBtns");
+      if (reactionPresetBtns) {
+        reactionPresetBtns.addEventListener("click", function (e) {
+          const btn = e.target.closest("[data-preset]");
+          if (!btn) return;
+          const preset = btn.dataset.preset;
+          selectedReactionPreset = preset;
+          updateReactionPresetUI(preset);
+          socket.emit("host:set_reaction_config", { preset });
+        });
+      }
+
+      let hotPotatoMinBombs = 1;
+      let hotPotatoMaxBombs = 50;
+      let selectedBombCount = 3;
+
+      function getBombCount() {
+        return selectedBombCount;
+      }
+
+      function setBombCount(n, emit) {
+        selectedBombCount = Math.max(
+          hotPotatoMinBombs,
+          Math.min(hotPotatoMaxBombs, Math.floor(Number(n) || 3))
+        );
+        if (hpBombCountValue) hpBombCountValue.textContent = selectedBombCount + " 顆";
+        if (hpBombDecBtn) hpBombDecBtn.disabled = selectedBombCount <= hotPotatoMinBombs;
+        if (hpBombIncBtn) hpBombIncBtn.disabled = selectedBombCount >= hotPotatoMaxBombs;
+        if (emit) emitHotPotatoConfig();
+      }
+      setBombCount(3, false);
+
+      function updateReactionPresetUI(preset) {
+        reactionPresetBtns && reactionPresetBtns.querySelectorAll(".rx-preset-btn").forEach(function (b) {
+          const active = b.dataset.preset === preset;
+          b.className = "rx-preset-btn rounded-xl border px-2 py-2 text-xs transition "
+            + (active ? "border-amber-500/60 bg-amber-950/30 text-amber-200" : "border-slate-700 bg-slate-900 text-slate-300 hover:border-amber-500");
+        });
+        const desc = el("reactionPresetDesc");
+        if (desc && reactionConfigs[preset]) {
+          const cfg = reactionConfigs[preset];
+          desc.textContent = "目前選擇：" + cfg.label;
+        }
+      }
+
+      function showGamePanel(activeGameId) {
+        gamePanel.classList.toggle("hidden", activeGameId !== "color-hunt");
+        reactionPanel.classList.toggle("hidden", activeGameId !== "reaction");
+        hotPotatoPanel.classList.toggle("hidden", activeGameId !== "hot-potato");
+        balancePanel.classList.toggle("hidden", activeGameId !== "balance");
+        guessVideoPanel.classList.toggle("hidden", activeGameId !== "guess-video");
+        if (activeGameId === "reaction") {
+          reactionPanel.classList.add("flex");
+        } else {
+          reactionPanel.classList.remove("flex");
+        }
+        if (activeGameId === "hot-potato") {
+          hotPotatoPanel.classList.add("flex");
+        } else {
+          hotPotatoPanel.classList.remove("flex");
+        }
+        if (activeGameId === "balance") {
+          balancePanel.classList.add("flex");
+        } else {
+          balancePanel.classList.remove("flex");
+        }
+        if (activeGameId === "guess-video") {
+          guessVideoPanel.classList.add("flex");
+        } else {
+          guessVideoPanel.classList.remove("flex");
+        }
+      }
+
       function ensureAudio() {
-        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-        if (audioCtx.state === "suspended") audioCtx.resume();
+        if (window.ChiptuneAudio) {
+          window.ChiptuneAudio.unlock();
+        }
       }
       function playBeep(freq, type, duration) {
-        ensureAudio();
-        const osc = audioCtx.createOscillator();
-        const gain = audioCtx.createGain();
-        osc.type = type || "sine";
-        osc.frequency.value = freq;
-        gain.gain.setValueAtTime(0.08, audioCtx.currentTime);
-        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
-        osc.connect(gain);
-        gain.connect(audioCtx.destination);
-        osc.start();
-        osc.stop(audioCtx.currentTime + duration);
+        if (window.ChiptuneAudio) {
+          window.ChiptuneAudio.playTone(freq, {
+            duration: duration || 0.1,
+            waveform: type || "square",
+            volume: 0.07,
+          });
+        }
       }
 
       function escapeHtml(s) {
@@ -276,6 +736,18 @@
         return "#" + h(r) + h(g) + h(b);
       }
 
+      function hideAllGamePanels() {
+        gamePanel.classList.add("hidden");
+        reactionPanel.classList.add("hidden");
+        reactionPanel.classList.remove("flex");
+        hotPotatoPanel.classList.add("hidden");
+        hotPotatoPanel.classList.remove("flex");
+        balancePanel.classList.add("hidden");
+        balancePanel.classList.remove("flex");
+        guessVideoPanel.classList.add("hidden");
+        guessVideoPanel.classList.remove("flex");
+      }
+
       function showLobby() {
         clearSettlementSafetyTimer();
         if (settlementPlaying) {
@@ -287,16 +759,17 @@
         if (window.FinalSettlement) FinalSettlement.cancel();
         partyLobby.classList.remove("hidden");
         partyLobby.classList.add("flex");
-        gamePanel.classList.add("hidden");
+        hideAllGamePanels();
         endPanel.classList.add("hidden");
         endPanel.classList.remove("flex");
         lobbyBalls.start();
+        if (window.ChiptuneAudio) window.ChiptuneAudio.stopBgm();
       }
 
       function showEndPanel() {
         partyLobby.classList.add("hidden");
         partyLobby.classList.remove("flex");
-        gamePanel.classList.add("hidden");
+        hideAllGamePanels();
         endPanel.classList.remove("hidden");
         endPanel.classList.add("flex");
         lobbyBalls.stop();
@@ -309,39 +782,22 @@
         }
       }
 
-      function finishSettlementReturnLobby(teamScores, gamesPlayed) {
+      function playGameSettlement(data) {
         clearSettlementSafetyTimer();
-        settlementPlaying = false;
-        pendingReturnLobby = false;
-        if (teamScores) {
-          lastTeamScores = { fox: teamScores.fox, penguin: teamScores.penguin };
-          updateTeamScoreboard(teamScores, gamesPlayed);
-        }
-        showLobby();
-      }
-
-      function playGameOverSettlement(data) {
-        clearSettlementSafetyTimer();
-        const prevTeamScores = { fox: lastTeamScores.fox, penguin: lastTeamScores.penguin };
         settlementPlaying = true;
-        pendingReturnLobby = true;
+        pendingReturnLobby = false;
         showEndPanel();
-        settlementSafetyTimer = setTimeout(function () {
-          finishSettlementReturnLobby(data.teamScores, data.gamesPlayed);
-        }, 15000);
         if (!window.FinalSettlement) {
-          finishSettlementReturnLobby(data.teamScores, data.gamesPlayed);
+          el("backLobbyBtn").classList.remove("hidden");
+          el("backLobbyBtn").disabled = false;
           return;
         }
         FinalSettlement.animate({
           ranking: data.ranking || [],
-          teamScores: data.teamScores,
-          prevTeamScores: prevTeamScores,
           message: data.message || "",
           containers: {
             titleEl: el("endTitle"),
             messageEl: el("endMessage"),
-            teamEl: el("endTeamResult"),
             listEl: el("finalRanking"),
             ctaEl: el("backLobbyBtn"),
           },
@@ -350,9 +806,7 @@
               playBeep(1040, "triangle", 0.35);
             } catch (e) {}
           },
-          onComplete: function () {
-            finishSettlementReturnLobby(data.teamScores, data.gamesPlayed);
-          },
+          onComplete: function () {},
         });
       }
 
@@ -392,12 +846,20 @@
               selectedGameId = g.id;
               renderGameCards(gamesCatalog);
               colorHuntOptions.classList.toggle("hidden", selectedGameId !== "color-hunt");
+              reactionOptions.classList.toggle("hidden", selectedGameId !== "reaction");
+              hotPotatoOptions.classList.toggle("hidden", selectedGameId !== "hot-potato");
+              balanceOptions.classList.toggle("hidden", selectedGameId !== "balance");
+              guessVideoOptions.classList.toggle("hidden", selectedGameId !== "guess-video");
               updateStartBtn();
             });
           }
           gameCards.appendChild(btn);
         });
         colorHuntOptions.classList.toggle("hidden", selectedGameId !== "color-hunt");
+        reactionOptions.classList.toggle("hidden", selectedGameId !== "reaction");
+        hotPotatoOptions.classList.toggle("hidden", selectedGameId !== "hot-potato");
+        balanceOptions.classList.toggle("hidden", selectedGameId !== "balance");
+        guessVideoOptions.classList.toggle("hidden", selectedGameId !== "guess-video");
       }
 
       function updateStartBtn(players) {
@@ -405,15 +867,8 @@
         const count = list.length;
         const game = gamesCatalog.find((g) => g.id === selectedGameId);
         const minP = game && game.minPlayers != null ? game.minPlayers : 1;
-        const unassigned = list.filter((p) => !p.team).length;
-        if (unassigned > 0 && count > 0) {
-          startBtn.disabled = true;
-          hostError.textContent = `有 ${unassigned} 位玩家尚未選擇隊伍。`;
-          hostError.classList.remove("hidden");
-        } else {
-          hostError.classList.add("hidden");
-          startBtn.disabled = count < minP || !(game && game.available);
-        }
+        hostError.classList.add("hidden");
+        startBtn.disabled = count < minP || !(game && game.available);
       }
 
       function applyQr(qr) {
@@ -425,18 +880,6 @@
           warn.textContent = "請設定 ngrok https 網址後按「更新」。";
         } else warn.classList.add("hidden");
       }
-
-      function updateTeamScoreboard(teamScores, gamesPlayed) {
-        if (!teamScores) return;
-        const board = el("teamScoreboard");
-        board.classList.remove("hidden");
-        board.classList.add("flex");
-        el("foxScore").textContent = teamScores.fox != null ? teamScores.fox : 0;
-        el("penguinScore").textContent = teamScores.penguin != null ? teamScores.penguin : 0;
-        el("gamesPlayedBadge").textContent = gamesPlayed != null ? gamesPlayed + 1 : 1;
-      }
-
-      updateTeamScoreboard({ fox: 0, penguin: 0 }, 0);
 
       function onLobbyUpdate(data) {
         el("roomIdBadge").textContent = data.roomId;
@@ -451,13 +894,29 @@
         }
         if (data.colorHuntMinRounds != null) minRounds = data.colorHuntMinRounds;
         if (data.colorHuntMaxRounds != null) maxRounds = data.colorHuntMaxRounds;
-        if (data.teamScores && !settlementPlaying) {
-          lastTeamScores = {
-            fox: data.teamScores.fox != null ? data.teamScores.fox : 0,
-            penguin: data.teamScores.penguin != null ? data.teamScores.penguin : 0,
-          };
+        if (data.reactionPreset) {
+          selectedReactionPreset = data.reactionPreset;
+          updateReactionPresetUI(data.reactionPreset);
         }
-        updateTeamScoreboard(data.teamScores, data.gamesPlayed);
+        if (data.reactionConfigs) reactionConfigs = data.reactionConfigs;
+        if (data.hotPotatoDurationS != null && hpDurationSelect) {
+          hpDurationSelect.value = String(data.hotPotatoDurationS);
+        }
+        if (data.hotPotatoMinBombs != null) hotPotatoMinBombs = data.hotPotatoMinBombs;
+        if (data.hotPotatoMaxBombs != null) hotPotatoMaxBombs = data.hotPotatoMaxBombs;
+        if (data.hotPotatoBombCount != null) {
+          setBombCount(data.hotPotatoBombCount, false);
+        }
+        if (data.balanceDurationS != null && balDurationSelect) {
+          balDurationSelect.value = String(data.balanceDurationS);
+        }
+        if (data.guessVideoTotalRounds != null) {
+          guessVideoRounds = data.guessVideoTotalRounds;
+          if (gvRoundsSelect) gvRoundsSelect.value = String(data.guessVideoTotalRounds);
+        }
+        if (el("gvRosterHint")) {
+          el("gvRosterHint").textContent = "名單筆數：" + (data.guessVideoRosterCount || 0) + "（本地檔）";
+        }
         updateStartBtn(players);
         if (data.phase === "lobby" && !settlementPlaying) showLobby();
       }
@@ -538,6 +997,39 @@
         });
       });
 
+      function emitHotPotatoConfig() {
+        socket.emit("host:set_hot_potato_config", {
+          durationSeconds: parseInt(hpDurationSelect.value, 10),
+          bombCount: getBombCount(),
+        });
+      }
+      if (hpDurationSelect) hpDurationSelect.addEventListener("change", emitHotPotatoConfig);
+      if (hpBombDecBtn) {
+        hpBombDecBtn.addEventListener("click", function () {
+          setBombCount(selectedBombCount - 1, true);
+        });
+      }
+      if (hpBombIncBtn) {
+        hpBombIncBtn.addEventListener("click", function () {
+          setBombCount(selectedBombCount + 1, true);
+        });
+      }
+      function emitGuessVideoConfig() {
+        guessVideoRounds = parseInt(gvRoundsSelect.value, 10);
+        socket.emit("host:set_guessvideo_config", {
+          totalRounds: guessVideoRounds,
+        });
+      }
+      if (gvRoundsSelect) gvRoundsSelect.addEventListener("change", emitGuessVideoConfig);
+
+      function emitBalanceDuration() {
+        if (!balDurationSelect) return;
+        socket.emit("host:set_balance_duration", {
+          durationSeconds: parseInt(balDurationSelect.value, 10),
+        });
+      }
+      if (balDurationSelect) balDurationSelect.addEventListener("change", emitBalanceDuration);
+
       el("saveUrlBtn").addEventListener("click", () => {
         socket.emit("host:set_public_url", { url: el("publicUrlInput").value.trim() });
       });
@@ -545,21 +1037,157 @@
       startBtn.addEventListener("click", () => {
         hostError.classList.add("hidden");
         ensureAudio();
-        playBeep(660, "triangle", 0.12);
+        if (window.ChiptuneAudio) window.ChiptuneAudio.playSfx("start");
         const payload = { gameId: selectedGameId };
         if (selectedGameId === "color-hunt") {
           payload.options = { totalRounds: parseInt(totalRoundsSelect.value, 10) };
+        } else if (selectedGameId === "reaction") {
+          payload.options = { preset: selectedReactionPreset };
+          partyLobby.classList.add("hidden");
+          partyLobby.classList.remove("flex");
+          lobbyBalls.stop();
+        } else if (selectedGameId === "hot-potato") {
+          payload.options = {
+            durationSeconds: parseInt(hpDurationSelect.value, 10),
+            bombCount: getBombCount(),
+          };
+          partyLobby.classList.add("hidden");
+          partyLobby.classList.remove("flex");
+          lobbyBalls.stop();
+        } else if (selectedGameId === "balance") {
+          payload.options = {
+            durationSeconds: parseInt(balDurationSelect.value, 10),
+          };
+          partyLobby.classList.add("hidden");
+          partyLobby.classList.remove("flex");
+          lobbyBalls.stop();
+        } else if (selectedGameId === "guess-video") {
+          payload.options = {
+            totalRounds: parseInt(gvRoundsSelect.value, 10),
+          };
+          partyLobby.classList.add("hidden");
+          partyLobby.classList.remove("flex");
+          lobbyBalls.stop();
         }
         socket.emit("host:start_game", payload);
       });
 
       el("forceNextBtn").addEventListener("click", () => socket.emit("host:force_next"));
       el("backLobbyBtn").addEventListener("click", () => {
-        settlementPlaying = false;
-        pendingReturnLobby = false;
-        if (window.FinalSettlement) FinalSettlement.cancel();
-        showLobby();
+        el("backLobbyBtn").disabled = true;
+        socket.emit("host:end_game");
       });
+
+      // 反應大賽結束按鈕
+      var rxEndBtn = el("rxEndGameBtn");
+      if (rxEndBtn) {
+        rxEndBtn.addEventListener("click", function () {
+          rxEndBtn.disabled = true;
+          socket.emit("host:end_game");
+        });
+      }
+
+      // 反應大賽：「開始遊戲」按鈕（教學完成後啟用）
+      var rxConfirmBtn = el("rxConfirmStartBtn");
+      if (rxConfirmBtn) {
+        rxConfirmBtn.addEventListener("click", function () {
+          rxConfirmBtn.disabled = true;
+          var skipBtn = el("rxSkipTutorialBtn");
+          if (skipBtn) skipBtn.disabled = true;
+          socket.emit("host:reaction_confirm_start");
+        });
+      }
+
+      // 反應大賽：「跳過教學」按鈕
+      var rxSkipBtn = el("rxSkipTutorialBtn");
+      if (rxSkipBtn) {
+        rxSkipBtn.addEventListener("click", function () {
+          rxSkipBtn.disabled = true;
+          var confirmBtn = el("rxConfirmStartBtn");
+          if (confirmBtn) confirmBtn.disabled = true;
+          socket.emit("host:reaction_confirm_start");
+        });
+      }
+      var rxStartTutorialBtn = el("rxStartTutorialBtn");
+      if (rxStartTutorialBtn) {
+        rxStartTutorialBtn.addEventListener("click", function () {
+          rxStartTutorialBtn.disabled = true;
+          socket.emit("host:reaction_start_tutorial_countdown");
+        });
+      }
+
+      var hpEndBtn = el("hpEndGameBtn");
+      if (hpEndBtn) {
+        hpEndBtn.addEventListener("click", function () {
+          hpEndBtn.disabled = true;
+          socket.emit("host:end_game");
+        });
+      }
+      var hpConfirmBtn = el("hpConfirmStartBtn");
+      if (hpConfirmBtn) {
+        hpConfirmBtn.addEventListener("click", function () {
+          hpConfirmBtn.disabled = true;
+          var skipBtn = el("hpSkipTutorialBtn");
+          if (skipBtn) skipBtn.disabled = true;
+          socket.emit("host:hotpotato_confirm_start");
+        });
+      }
+      var hpSkipBtn = el("hpSkipTutorialBtn");
+      if (hpSkipBtn) {
+        hpSkipBtn.addEventListener("click", function () {
+          hpSkipBtn.disabled = true;
+          var confirmBtn = el("hpConfirmStartBtn");
+          if (confirmBtn) confirmBtn.disabled = true;
+          socket.emit("host:hotpotato_confirm_start");
+        });
+      }
+      var hpStartTutorialBtn = el("hpStartTutorialBtn");
+      if (hpStartTutorialBtn) {
+        hpStartTutorialBtn.addEventListener("click", function () {
+          hpStartTutorialBtn.disabled = true;
+          socket.emit("host:hotpotato_start_tutorial_countdown");
+        });
+      }
+
+      var balEndBtn = el("balEndGameBtn");
+      if (balEndBtn) {
+        balEndBtn.addEventListener("click", function () {
+          balEndBtn.disabled = true;
+          socket.emit("host:end_game");
+        });
+      }
+      var balConfirmBtn = el("balConfirmStartBtn");
+      if (balConfirmBtn) {
+        balConfirmBtn.addEventListener("click", function () {
+          balConfirmBtn.disabled = true;
+          var skipBtn = el("balSkipTutorialBtn");
+          if (skipBtn) skipBtn.disabled = true;
+          socket.emit("host:balance_confirm_start");
+        });
+      }
+      var balSkipBtn = el("balSkipTutorialBtn");
+      if (balSkipBtn) {
+        balSkipBtn.addEventListener("click", function () {
+          balSkipBtn.disabled = true;
+          var confirmBtn = el("balConfirmStartBtn");
+          if (confirmBtn) confirmBtn.disabled = true;
+          socket.emit("host:balance_confirm_start");
+        });
+      }
+      var balStartTutorialBtn = el("balStartTutorialBtn");
+      if (balStartTutorialBtn) {
+        balStartTutorialBtn.addEventListener("click", function () {
+          socket.emit("host:balance_start_tutorial_countdown");
+        });
+      }
+
+      var gvEndBtn = el("gvEndGameBtn");
+      if (gvEndBtn) {
+        gvEndBtn.addEventListener("click", function () {
+          gvEndBtn.disabled = true;
+          socket.emit("host:end_game");
+        });
+      }
 
       socket.on("connect", () => {
         el("connState").textContent = "已連線";
@@ -597,14 +1225,10 @@
 
       socket.on("round:start", (payload) => {
         showGame();
+        if (window.ChiptuneAudio) window.ChiptuneAudio.startBgm("color-hunt");
         el("startCountdownBackdrop").classList.add("hidden");
         el("startCountdownBackdrop").classList.remove("flex");
         showHostPhase("playing");
-        const t = payload.target;
-        const hex = rgbToHex(t.r, t.g, t.b);
-        el("targetSwatch").style.backgroundColor = hex;
-        el("targetRgb").textContent = "RGB(" + t.r + ", " + t.g + ", " + t.b + ")";
-        el("targetHex").textContent = hex.toUpperCase();
         el("roundLabel").textContent = "第 " + payload.roundDisplay + " / " + payload.totalRounds + " 關";
         el("gameRoundLabel").textContent = el("roundLabel").textContent;
         el("roundRankingLive").innerHTML = "";
@@ -651,17 +1275,40 @@
         ov.textContent = c.value > 0 ? "下一關 " + c.value : "GO!";
       });
 
-      socket.on("game:over", (data) => {
+      socket.on("game:settlement", (data) => {
         stopTimer();
-        playGameOverSettlement(data);
+        if (window.ChiptuneAudio) window.ChiptuneAudio.stopBgm();
+        playGameSettlement(data);
       });
 
       socket.on("party:return_lobby", () => {
         stopTimer();
-        if (settlementPlaying) {
-          pendingReturnLobby = true;
-          return;
+        if (window.ChiptuneAudio) window.ChiptuneAudio.stopBgm();
+        clearSettlementSafetyTimer();
+        settlementPlaying = false;
+        pendingReturnLobby = false;
+        if (window.FinalSettlement) FinalSettlement.cancel();
+        var rxEndBtn = el("rxEndGameBtn");
+        if (rxEndBtn) rxEndBtn.disabled = false;
+        var rxConfirmBtn2 = el("rxConfirmStartBtn");
+        if (rxConfirmBtn2) { rxConfirmBtn2.disabled = true; rxConfirmBtn2.textContent = "開始遊戲（等待教學完成）"; }
+        var rxSkipBtn2 = el("rxSkipTutorialBtn");
+        if (rxSkipBtn2) rxSkipBtn2.disabled = false;
+        var rxStartTutorialBtn2 = el("rxStartTutorialBtn");
+        if (rxStartTutorialBtn2) rxStartTutorialBtn2.disabled = false;
+        var hpEndBtn2 = el("hpEndGameBtn");
+        if (hpEndBtn2) hpEndBtn2.disabled = false;
+        var hpConfirmBtn2 = el("hpConfirmStartBtn");
+        if (hpConfirmBtn2) {
+          hpConfirmBtn2.disabled = true;
+          hpConfirmBtn2.textContent = "開始遊戲（等待教學完成）";
         }
+        var hpSkipBtn2 = el("hpSkipTutorialBtn");
+        if (hpSkipBtn2) hpSkipBtn2.disabled = false;
+        var hpStartTutorialBtn2 = el("hpStartTutorialBtn");
+        if (hpStartTutorialBtn2) hpStartTutorialBtn2.disabled = false;
+        var gvEndBtn2 = el("gvEndGameBtn");
+        if (gvEndBtn2) gvEndBtn2.disabled = false;
         showLobby();
       });
 

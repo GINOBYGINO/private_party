@@ -4,14 +4,18 @@ const {
   getRoom,
   destroyRoom,
   createPlayer,
+  removePlayer,
   isInLobby,
-  TEAMS,
 } = require("./roomManager");
 const { emitLobby, hostInitPayload } = require("./lobby");
 const { makeQrDataUrl } = require("./qr");
 const { AVATARS, isValidAvatarId, DEFAULT_AVATAR_ID, getAvatar } = require("./avatars");
 const { getGame } = require("../games/registry");
 const colorHunt = require("../games/color-hunt");
+const reaction = require("../games/reaction");
+const hotPotato = require("../games/hot-potato");
+const guessVideo = require("../games/guess-video");
+const balance = require("../games/balance");
 const { APP_VERSION, CLIENT_BUILD } = require("./version");
 
 function registerSocketHandlers(io) {
@@ -57,6 +61,126 @@ function registerSocketHandlers(io) {
       emitLobby(io, r);
     });
 
+    socket.on("host:reaction_confirm_start", () => {
+      const rid = socket.data.roomId;
+      const r = rid && getRoom(rid);
+      if (!r || r.hostSocketId !== socket.id) return;
+      if (r.activeGameId === "reaction") {
+        reaction.handleConfirmStart(io, r);
+      }
+    });
+
+    socket.on("host:reaction_start_tutorial_countdown", () => {
+      const rid = socket.data.roomId;
+      const r = rid && getRoom(rid);
+      if (!r || r.hostSocketId !== socket.id) return;
+      if (r.activeGameId === "reaction") {
+        reaction.handleStartTutorialCountdown(io, r);
+      }
+    });
+
+    socket.on("host:set_reaction_config", (payload) => {
+      const rid = socket.data.roomId;
+      const r = rid && getRoom(rid);
+      if (!r || r.hostSocketId !== socket.id) return;
+      if (!isInLobby(r)) return;
+      const preset = payload && payload.preset ? String(payload.preset) : "normal";
+      reaction.setLobbyPreset(r, preset);
+      emitLobby(io, r);
+    });
+
+    socket.on("host:set_hot_potato_config", (payload) => {
+      const rid = socket.data.roomId;
+      const r = rid && getRoom(rid);
+      if (!r || r.hostSocketId !== socket.id) return;
+      if (!isInLobby(r)) return;
+      hotPotato.setLobbyConfig(r, payload || {});
+      emitLobby(io, r);
+    });
+
+    socket.on("host:hotpotato_confirm_start", () => {
+      const rid = socket.data.roomId;
+      const r = rid && getRoom(rid);
+      if (!r || r.hostSocketId !== socket.id) return;
+      if (r.activeGameId === "hot-potato") {
+        hotPotato.handleConfirmStart(io, r);
+      }
+    });
+
+    socket.on("host:hotpotato_start_tutorial_countdown", () => {
+      const rid = socket.data.roomId;
+      const r = rid && getRoom(rid);
+      if (!r || r.hostSocketId !== socket.id) return;
+      if (r.activeGameId === "hot-potato") {
+        hotPotato.handleStartTutorialCountdown(io, r);
+      }
+    });
+
+    socket.on("host:set_balance_duration", (payload) => {
+      const rid = socket.data.roomId;
+      const r = rid && getRoom(rid);
+      if (!r || r.hostSocketId !== socket.id) return;
+      if (!isInLobby(r)) return;
+      balance.setLobbyDuration(r, payload || {});
+      emitLobby(io, r);
+    });
+
+    socket.on("host:balance_confirm_start", () => {
+      const rid = socket.data.roomId;
+      const r = rid && getRoom(rid);
+      if (!r || r.hostSocketId !== socket.id) return;
+      if (r.activeGameId === "balance") {
+        balance.handleConfirmStart(io, r);
+      }
+    });
+
+    socket.on("host:balance_start_tutorial_countdown", () => {
+      const rid = socket.data.roomId;
+      const r = rid && getRoom(rid);
+      if (!r || r.hostSocketId !== socket.id) return;
+      if (r.activeGameId === "balance") {
+        balance.handleStartTutorialCountdown(io, r);
+      }
+    });
+
+    socket.on("host:set_guessvideo_config", (payload) => {
+      const rid = socket.data.roomId;
+      const r = rid && getRoom(rid);
+      if (!r || r.hostSocketId !== socket.id) return;
+      if (!isInLobby(r)) return;
+      const rounds =
+        payload && payload.totalRounds != null ? payload.totalRounds : guessVideo.TOTAL_ROUNDS;
+      r.lobbyGuessVideoTotalRounds = Math.max(1, Math.min(30, Math.floor(Number(rounds) || guessVideo.TOTAL_ROUNDS)));
+      emitLobby(io, r);
+    });
+
+    socket.on("host:guessvideo_open_round", () => {
+      const rid = socket.data.roomId;
+      const r = rid && getRoom(rid);
+      if (!r || r.hostSocketId !== socket.id) return;
+      if (r.activeGameId === "guess-video") {
+        guessVideo.handleOpenRound(io, r);
+      }
+    });
+
+    socket.on("host:guessvideo_reveal_answer", (payload) => {
+      const rid = socket.data.roomId;
+      const r = rid && getRoom(rid);
+      if (!r || r.hostSocketId !== socket.id) return;
+      if (r.activeGameId === "guess-video") {
+        guessVideo.handleRevealAnswer(io, r, payload || {});
+      }
+    });
+
+    socket.on("host:guessvideo_next_round", () => {
+      const rid = socket.data.roomId;
+      const r = rid && getRoom(rid);
+      if (!r || r.hostSocketId !== socket.id) return;
+      if (r.activeGameId === "guess-video") {
+        guessVideo.handleNextRound(io, r);
+      }
+    });
+
     socket.on("host:start_game", (payload) => {
       const rid = socket.data.roomId;
       const r = rid && getRoom(rid);
@@ -78,14 +202,6 @@ function registerSocketHandlers(io) {
         return;
       }
 
-      const unassigned = Array.from(r.players.values()).filter((p) => !p.team);
-      if (unassigned.length > 0) {
-        socket.emit("host:error", {
-          message: `尚有 ${unassigned.length} 位玩家未選擇隊伍，無法開始。`,
-        });
-        return;
-      }
-
       const options = { ...(payload && payload.options ? payload.options : {}) };
       if (payload && payload.totalRounds != null) {
         options.totalRounds = payload.totalRounds;
@@ -100,6 +216,49 @@ function registerSocketHandlers(io) {
       if (r.activeGameId === "color-hunt") {
         colorHunt.handleForceNext(io, r);
       }
+    });
+
+    socket.on("host:end_game", () => {
+      const rid = socket.data.roomId;
+      const r = rid && getRoom(rid);
+      if (!r || r.hostSocketId !== socket.id) return;
+      if (r.activeGameId === "color-hunt") {
+        colorHunt.handleEndGame(io, r);
+      } else if (r.activeGameId === "reaction") {
+        reaction.handleEndGame(io, r);
+      } else if (r.activeGameId === "hot-potato") {
+        hotPotato.handleEndGame(io, r);
+      } else if (r.activeGameId === "guess-video") {
+        guessVideo.handleEndGame(io, r);
+      } else if (r.activeGameId === "balance") {
+        balance.handleEndGame(io, r);
+      }
+    });
+
+    socket.on("host:kick_player", (payload) => {
+      const rid = socket.data.roomId;
+      const r = rid && getRoom(rid);
+      if (!r || r.hostSocketId !== socket.id) return;
+      if (!isInLobby(r)) return;
+
+      const playerId =
+        payload && payload.playerId ? String(payload.playerId) : "";
+      if (!playerId || !r.players.has(playerId)) return;
+
+      const p = removePlayer(r, playerId);
+      if (!p) return;
+
+      const playerSocket = io.sockets.sockets.get(p.socketId);
+      if (playerSocket) {
+        playerSocket.emit("room:kicked", {
+          message: "主機把你請出大廳了。",
+        });
+        playerSocket.leave(r.id);
+        playerSocket.data.roomId = null;
+        playerSocket.data.playerId = null;
+      }
+
+      emitLobby(io, r);
     });
 
     socket.on("player:join", async (payload) => {
@@ -184,19 +343,6 @@ function registerSocketHandlers(io) {
       emitLobby(io, r);
     });
 
-    socket.on("player:select_team", (payload) => {
-      const rid = socket.data.roomId;
-      const pid = socket.data.playerId;
-      const r = rid && getRoom(rid);
-      if (!r || !pid || !isInLobby(r)) return;
-      const p = r.players.get(pid);
-      if (!p) return;
-      const teamId = payload && payload.team ? String(payload.team) : null;
-      if (!teamId || !TEAMS[teamId]) return;
-      p.team = teamId;
-      emitLobby(io, r);
-    });
-
     socket.on("player:lobby_jump", (_, ack) => {
       const reply = typeof ack === "function" ? ack : () => {};
       const rid = socket.data.roomId;
@@ -242,6 +388,59 @@ function registerSocketHandlers(io) {
       }
     });
 
+    socket.on("player:shake_calibration", (payload) => {
+      const rid = socket.data.roomId;
+      const pid = socket.data.playerId;
+      const r = rid && getRoom(rid);
+      if (!r || !pid) return;
+      const peak = payload && typeof payload.peak === "number" ? payload.peak : 0;
+      if (r.activeGameId === "reaction") {
+        reaction.handleCalibration(io, r, pid, peak);
+      } else if (r.activeGameId === "hot-potato") {
+        hotPotato.handleCalibration(io, r, pid, peak);
+      }
+    });
+
+    socket.on("player:balance_calibrate", (payload) => {
+      const rid = socket.data.roomId;
+      const pid = socket.data.playerId;
+      const r = rid && getRoom(rid);
+      if (!r || !pid || r.activeGameId !== "balance") return;
+      balance.handleCalibration(io, r, pid, payload || {});
+    });
+
+    socket.on("player:balance_tilt", (payload) => {
+      const rid = socket.data.roomId;
+      const pid = socket.data.playerId;
+      const r = rid && getRoom(rid);
+      if (!r || !pid || r.activeGameId !== "balance") return;
+      balance.handleTilt(io, r, pid, payload || {});
+    });
+
+    socket.on("player:raise_hand", () => {
+      const rid = socket.data.roomId;
+      const pid = socket.data.playerId;
+      const r = rid && getRoom(rid);
+      if (!r || !pid || r.activeGameId !== "reaction") return;
+      reaction.handleRaiseHand(io, r, pid);
+    });
+
+    socket.on("player:hotpotato_shake", () => {
+      const rid = socket.data.roomId;
+      const pid = socket.data.playerId;
+      const r = rid && getRoom(rid);
+      if (!r || !pid || r.activeGameId !== "hot-potato") return;
+      hotPotato.handleShake(io, r, pid);
+    });
+
+    socket.on("player:guessvideo_submit", (payload) => {
+      const rid = socket.data.roomId;
+      const pid = socket.data.playerId;
+      const r = rid && getRoom(rid);
+      if (!r || !pid || r.activeGameId !== "guess-video") return;
+      guessVideo.handleSubmit(io, r, pid, payload || {});
+    });
+
     socket.on("disconnect", () => {
       const rid = socket.data.roomId;
       if (!rid) return;
@@ -268,6 +467,14 @@ function registerSocketHandlers(io) {
           if (p) p.name = `${p.name}（離線）`;
           if (r.activeGameId === "color-hunt") {
             colorHunt.onPlayerDisconnectDuringGame(io, r);
+          } else if (r.activeGameId === "reaction") {
+            reaction.onPlayerDisconnectDuringGame(io, r, pid);
+          } else if (r.activeGameId === "hot-potato") {
+            hotPotato.onPlayerDisconnectDuringGame(io, r, pid);
+          } else if (r.activeGameId === "guess-video") {
+            guessVideo.onPlayerDisconnectDuringGame(io, r, pid);
+          } else if (r.activeGameId === "balance") {
+            balance.onPlayerDisconnectDuringGame(io, r, pid);
           }
         }
       }

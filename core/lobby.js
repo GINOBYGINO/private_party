@@ -2,17 +2,13 @@ const { makeQrDataUrl } = require("./qr");
 const { MAX_PLAYERS } = require("./config");
 const { APP_VERSION, CLIENT_BUILD } = require("./version");
 const { AVATARS } = require("./avatars");
-const { playerListPayload, isInLobby, TEAMS } = require("./roomManager");
+const { playerListPayload, isInLobby } = require("./roomManager");
 const { getCatalog } = require("../games/registry");
 const colorHunt = require("../games/color-hunt");
-
-function lobbyTeamPayload(room) {
-  return {
-    teamScores: { ...room.teamScores },
-    gamesPlayed: room.gamesPlayed,
-    teams: TEAMS,
-  };
-}
+const reaction = require("../games/reaction");
+const hotPotato = require("../games/hot-potato");
+const guessVideo = require("../games/guess-video");
+const balance = require("../games/balance");
 
 function emitLobby(io, room) {
   makeQrDataUrl(room).then((qr) => {
@@ -31,9 +27,31 @@ function emitLobby(io, room) {
           : colorHunt.meta.defaultRounds,
       colorHuntMinRounds: colorHunt.meta.minRounds,
       colorHuntMaxRounds: colorHunt.meta.maxRounds,
+      reactionPreset: room.lobbyReactionPreset || "normal",
+      reactionConfigs: reaction.CONFIGS,
+      hotPotatoDurationS:
+        room.lobbyHotPotatoDurationS != null
+          ? room.lobbyHotPotatoDurationS
+          : hotPotato.DEFAULT_DURATION_S,
+      hotPotatoBombCount:
+        room.lobbyHotPotatoBombCount != null
+          ? room.lobbyHotPotatoBombCount
+          : hotPotato.DEFAULT_BOMB_COUNT,
+      hotPotatoDurationOptions: hotPotato.DURATION_OPTIONS,
+      hotPotatoMinBombs: hotPotato.MIN_BOMB_COUNT,
+      hotPotatoMaxBombs: hotPotato.MAX_BOMB_COUNT,
+      guessVideoTotalRounds:
+        room.lobbyGuessVideoTotalRounds != null
+          ? room.lobbyGuessVideoTotalRounds
+          : guessVideo.TOTAL_ROUNDS,
+      guessVideoRosterCount: guessVideo.getLobbyRosterCount(),
+      balanceDurationS:
+        room.lobbyBalanceDurationS != null
+          ? room.lobbyBalanceDurationS
+          : balance.DEFAULT_DURATION_S,
+      balanceDurationOptions: balance.DURATION_OPTIONS,
       appVersion: APP_VERSION,
       clientBuild: CLIENT_BUILD,
-      ...lobbyTeamPayload(room),
     });
   });
 }
@@ -52,9 +70,31 @@ async function hostInitPayload(room) {
         : colorHunt.meta.defaultRounds,
     colorHuntMinRounds: colorHunt.meta.minRounds,
     colorHuntMaxRounds: colorHunt.meta.maxRounds,
+    reactionPreset: room.lobbyReactionPreset || "normal",
+    reactionConfigs: reaction.CONFIGS,
+    hotPotatoDurationS:
+      room.lobbyHotPotatoDurationS != null
+        ? room.lobbyHotPotatoDurationS
+        : hotPotato.DEFAULT_DURATION_S,
+    hotPotatoBombCount:
+      room.lobbyHotPotatoBombCount != null
+        ? room.lobbyHotPotatoBombCount
+        : hotPotato.DEFAULT_BOMB_COUNT,
+    hotPotatoDurationOptions: hotPotato.DURATION_OPTIONS,
+    hotPotatoMinBombs: hotPotato.MIN_BOMB_COUNT,
+    hotPotatoMaxBombs: hotPotato.MAX_BOMB_COUNT,
+    guessVideoTotalRounds:
+      room.lobbyGuessVideoTotalRounds != null
+        ? room.lobbyGuessVideoTotalRounds
+        : guessVideo.TOTAL_ROUNDS,
+    guessVideoRosterCount: guessVideo.getLobbyRosterCount(),
+    balanceDurationS:
+      room.lobbyBalanceDurationS != null
+        ? room.lobbyBalanceDurationS
+        : balance.DEFAULT_DURATION_S,
+    balanceDurationOptions: balance.DURATION_OPTIONS,
     appVersion: APP_VERSION,
     clientBuild: CLIENT_BUILD,
-    ...lobbyTeamPayload(room),
   };
 }
 

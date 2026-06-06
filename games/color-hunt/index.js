@@ -4,32 +4,6 @@
 const { rgbToLab, deltaE94, clampRgb } = require("../../core/color");
 const { connectedPlayers, majorityNeeded } = require("../../core/roomManager");
 
-/**
- * 依玩家總數計算各名次的隊伍加分陣列。
- * 基數 5 人 → 前 3 名得分 [2, 1, 1]；每多 5 人多 1 個得分名次（+1 分）。
- */
-function buildTeamBonusPoints(playerCount) {
-  const extra = Math.floor(Math.max(0, playerCount - 5) / 5);
-  return [2, ...Array(2 + extra).fill(1)];
-}
-
-/**
- * 將本局個人排名換算成隊伍積分，累加至 room.teamScores。
- * 並將 room.gamesPlayed 遞增 1。
- */
-function applyTeamBonus(room) {
-  const ranking = Array.from(room.players.values())
-    .sort((a, b) => b.totalScore - a.totalScore);
-  const bonusPoints = buildTeamBonusPoints(ranking.length);
-  for (let i = 0; i < bonusPoints.length && i < ranking.length; i++) {
-    const p = ranking[i];
-    if (p.team && room.teamScores[p.team] != null) {
-      room.teamScores[p.team] += bonusPoints[i];
-    }
-  }
-  room.gamesPlayed += 1;
-}
-
 const ROUND_MS = 20_000;
 const NEXT_COUNTDOWN_SEC = 3;
 const TOTAL_ROUNDS = 10;
@@ -125,7 +99,6 @@ function buildRanking(room) {
       name: p.name,
       avatarEmoji: p.avatarEmoji,
       avatarColor: p.avatarColor,
-      team: p.team,
       totalScore: p.totalScore,
       lastRoundScore: p.lastRoundScore,
       lastRoundDelta: p.lastRoundDelta,
@@ -227,24 +200,12 @@ function finishReveal(io, room, gs) {
   emitRanking(io, room);
 
   if (gs.currentRound >= gs.totalRounds - 1) {
-    gs.state = "ended";
-    applyTeamBonus(room);
-    room.phase = "lobby";
-    room.activeGameId = null;
-    io.to(room.id).emit("game:over", {
+    gs.state = "waiting_end";
+    io.to(room.id).emit("game:settlement", {
       gameId: meta.id,
       ranking: buildRanking(room),
       message: "遊戲結束！感謝遊玩色彩尋寶大冒險。",
-      teamScores: { ...room.teamScores },
-      gamesPlayed: room.gamesPlayed,
     });
-    io.to(room.id).emit("party:return_lobby", {
-      message: "已回到派對大廳，可再選遊戲開始。",
-    });
-    gs.cleanup();
-    room.gameState = null;
-    const { emitLobby } = require("../../core/lobby");
-    emitLobby(io, room);
     return;
   }
 
@@ -413,6 +374,22 @@ function handleForceNext(io, room) {
   return true;
 }
 
+function handleEndGame(io, room) {
+  const gs = room.gameState;
+  if (!gs || gs.state !== "waiting_end") return false;
+  gs.state = "ended";
+  room.phase = "lobby";
+  room.activeGameId = null;
+  gs.cleanup();
+  room.gameState = null;
+  io.to(room.id).emit("party:return_lobby", {
+    message: "已回到派對大廳，可再選遊戲開始。",
+  });
+  const { emitLobby } = require("../../core/lobby");
+  emitLobby(io, room);
+  return true;
+}
+
 function setLobbyRounds(room, totalRounds) {
   room.lobbyTotalRounds = clampTotalRounds(totalRounds);
 }
@@ -435,6 +412,7 @@ module.exports = {
   handleCapture,
   handleReadyNext,
   handleForceNext,
+  handleEndGame,
   onPlayerDisconnectDuringGame,
   emitRoundStatus,
   buildRanking,

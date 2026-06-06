@@ -10,12 +10,72 @@
   <script src="/js/avatars-data.js"></script>
   <script src="/js/final-settlement.js"></script>
   <script src="/js/lobby-shake.js"></script>
+  <script src="/js/reaction-shake.js"></script>
+  <script src="/js/reaction-player.js"></script>
+  <script src="/js/hot-potato-player.js"></script>
+  <script src="/js/guess-video-player.js"></script>
+  <script src="/js/balance-orientation.js"></script>
+  <script src="/js/balance-player.js"></script>
   <style>
     @keyframes screenFadeIn {
       from { opacity: 0; transform: translateY(6px); }
       to { opacity: 1; transform: translateY(0); }
     }
+    @keyframes rxNumberPop {
+      0%   { transform: scale(0.8); opacity: 0; }
+      60%  { transform: scale(1.08); }
+      100% { transform: scale(1);   opacity: 1; }
+    }
+    .rx-number-pop { animation: rxNumberPop 0.4s ease-out both; }
+    @keyframes rxFlash {
+      0%   { opacity: 1; }
+      100% { opacity: 0; }
+    }
+    #rxFlashOverlay { transition: opacity 0.3s ease-out; pointer-events: none; }
     .screen-enter { animation: screenFadeIn 0.35s ease-out both; }
+    #hpPlayShell.hp-mode-safe { background: linear-gradient(180deg, #052e16 0%, #0f172a 100%); }
+    #hpPlayShell.hp-mode-danger {
+      background: linear-gradient(180deg, #450a0a 0%, #1c1917 100%);
+      animation: hp-danger-flash 0.5s ease-in-out infinite alternate;
+    }
+    #hpPlayShell.hp-mode-death {
+      background: linear-gradient(180deg, #1e1b4b 0%, #450a0a 100%);
+      animation: hp-death-flash 0.25s ease-in-out infinite alternate;
+    }
+    @keyframes hp-danger-flash {
+      from { filter: brightness(1); }
+      to { filter: brightness(1.25); }
+    }
+    @keyframes hp-death-flash {
+      from { filter: brightness(0.9); }
+      to { filter: brightness(1.3); }
+    }
+    #hpFlashOverlay { transition: opacity 0.3s ease-out; pointer-events: none; }
+    .balance-level-ring {
+      width: min(72vw, 280px);
+      height: min(72vw, 280px);
+      border-radius: 9999px;
+      border: 2px solid rgba(148, 163, 184, 0.5);
+      box-shadow: inset 0 0 30px rgba(34, 211, 238, 0.08);
+      position: relative;
+    }
+    .balance-inner-ring {
+      position: absolute;
+      inset: 22%;
+      border-radius: 9999px;
+      border: 1px dashed rgba(34, 211, 238, 0.45);
+    }
+    .balance-bubble {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 44px;
+      height: 44px;
+      margin: -22px 0 0 -22px;
+      border-radius: 9999px;
+      transition: background 0.15s, box-shadow 0.15s;
+      will-change: transform;
+    }
     @keyframes captureFlash {
       0% { opacity: 0; }
       35% { opacity: 0.55; }
@@ -91,6 +151,12 @@
         class="mt-2 hidden rounded-lg border border-amber-600/50 bg-amber-600/15 px-3 py-1.5 text-xs text-amber-100">
         啟用晃動跳躍
       </button>
+      <div id="iosShakeUndoHint"
+        class="mt-3 hidden max-w-xs rounded-xl border border-sky-800/55 bg-sky-950/45 px-3 py-2.5 text-left text-xs leading-relaxed text-sky-200/90">
+        <p class="font-semibold text-sky-100">📱 iPhone 用戶</p>
+        <p class="mt-1">若晃動時跳出「還原輸入」，請先關閉系統的晃動還原功能：</p>
+        <p class="mt-1 font-medium text-sky-100">設定 → 輔助使用 → 觸控 → 關閉「晃動來還原」</p>
+      </div>
     </div>
 
     <div class="mt-8 rounded-2xl border border-slate-800 bg-slate-900/60 p-4">
@@ -105,27 +171,6 @@
         儲存變更
       </button>
       <p id="profileSaved" class="mt-2 hidden text-center text-xs text-emerald-400">已更新</p>
-    </div>
-
-    <!-- 選擇隊伍 -->
-    <div class="mt-6 rounded-2xl border border-slate-800 bg-slate-900/60 p-4">
-      <p class="text-xs font-medium text-slate-400">選擇隊伍</p>
-      <p id="teamWarning" class="mt-1 text-xs text-rose-400 hidden">請選擇隊伍，否則主機無法開始遊戲。</p>
-      <div class="mt-3 grid grid-cols-2 gap-3">
-        <button id="teamFoxBtn" type="button"
-          class="team-btn flex flex-col items-center gap-1 rounded-xl border-2 border-slate-700 bg-slate-950 py-4 text-2xl transition hover:border-orange-400"
-          data-team="fox">
-          🦊
-          <span class="text-sm font-semibold text-slate-300">狐狸隊</span>
-        </button>
-        <button id="teamPenguinBtn" type="button"
-          class="team-btn flex flex-col items-center gap-1 rounded-xl border-2 border-slate-700 bg-slate-950 py-4 text-2xl transition hover:border-sky-400"
-          data-team="penguin">
-          🐧
-          <span class="text-sm font-semibold text-slate-300">企鵝隊</span>
-        </button>
-      </div>
-      <p id="myTeamLabel" class="mt-3 text-center text-sm text-slate-400"></p>
     </div>
 
     <p class="mt-6 text-center text-slate-500">等待主機選擇遊戲並開始…</p>
@@ -178,13 +223,246 @@
     <p id="camHint" class="mt-4 text-center text-xs text-slate-500"></p>
   </div>
 
+  <!-- 反應大賽 -->
+  <div id="reactionScreen" class="screen-shell mx-auto hidden max-w-lg relative">
+    <!-- 閃爍覆蓋層 -->
+    <div id="rxFlashOverlay" class="fixed inset-0 z-50 opacity-0 rounded-none"></div>
+
+    <!-- 教學畫面（三個子段：intro / countdown / ready） -->
+    <div id="reactionTutorial" class="hidden flex min-h-screen flex-col items-center justify-center px-6 text-center">
+
+      <!-- iOS 授權按鈕（浮在最上方，獨立於子段） -->
+      <button id="rxEnableShakeBtn" type="button"
+        class="hidden fixed top-4 right-4 z-50 rounded-xl border border-amber-600/60 bg-amber-600/20 px-4 py-2 text-sm font-semibold text-amber-100">
+        啟用晃動
+      </button>
+
+      <!-- 共用：校準進度（始終顯示） -->
+      <p id="rxCalibProgress" class="fixed bottom-4 left-0 right-0 text-center text-xs text-slate-500 z-40"></p>
+
+      <!-- 說明段 (intro) -->
+      <div id="rxTutorialIntro" class="">
+        <p class="text-5xl">⚡</p>
+        <h1 class="mt-5 text-4xl font-black text-white tracking-wide">反應競賽</h1>
+        <p class="mt-5 text-lg text-slate-200 leading-relaxed">
+          請在螢幕上看到與你手機上<br>相同數字時舉手
+        </p>
+        <p class="mt-3 text-base text-amber-300 font-semibold">來測試一次！</p>
+
+        <!-- 數字 "0" 示範 -->
+        <div class="mt-6 flex flex-col items-center">
+          <p class="text-xs text-slate-500 mb-1">你的測試號碼</p>
+          <p class="font-black text-white leading-none" style="font-size:clamp(5rem,35vw,10rem)">0</p>
+        </div>
+
+        <p class="mt-5 text-slate-400 text-sm">倒數 321 後請用力晃動手機</p>
+        <p id="rxTutorialStatus" class="mt-3 text-sm text-emerald-400 min-h-[1.5rem]"></p>
+      </div>
+
+      <!-- 倒數段 (countdown / shake) -->
+      <div id="rxTutorialCountdown" class="hidden w-full flex flex-col items-center justify-center">
+        <p id="rxCountdownNum" class="font-black tabular-nums text-white leading-none"
+          style="font-size:clamp(6rem,40vw,14rem)">3</p>
+        <p id="rxCountdownHint" class="mt-4 text-xl text-slate-300">準備好了嗎？</p>
+        <p id="rxCountdownCalibStatus" class="mt-4 text-sm text-emerald-400 min-h-[1.5rem]"></p>
+      </div>
+
+      <!-- 等待主機段 (ready) -->
+      <div id="rxTutorialReady" class="hidden flex flex-col items-center">
+        <p class="text-6xl">🎉</p>
+        <p id="rxTutorialReadyText" class="mt-5 text-xl font-semibold text-white">等待主機開始遊戲…</p>
+        <p id="rxReadyCalibStatus" class="mt-4 text-sm text-emerald-400 min-h-[1.5rem]"></p>
+      </div>
+
+    </div>
+
+    <!-- 看牌畫面 -->
+    <div id="reactionMemorize" class="hidden flex min-h-screen flex-col items-center justify-center px-6 text-center">
+      <p id="rxMemorizeGroup" class="text-sm font-medium uppercase tracking-widest text-amber-400/90"></p>
+      <p class="mt-4 text-sm text-slate-400">你的專屬數字是</p>
+      <p id="rxMemorizeNumber" class="rx-number-pop mt-4 font-black text-white leading-none"
+        style="font-size: clamp(5rem,35vw,12rem)">?</p>
+      <!-- 看牌倒數進度條 -->
+      <div class="mt-8 w-full max-w-xs">
+        <div class="flex items-center justify-between text-xs text-slate-400 mb-1">
+          <span>記住它！</span>
+          <span id="rxMemorizeCountdown" class="font-mono text-amber-300 font-bold text-base">5</span>
+        </div>
+        <div class="h-3 w-full rounded-full bg-slate-800 overflow-hidden">
+          <div id="rxMemorizeBar" class="h-full rounded-full transition-none" style="width:100%;background:#f59e0b"></div>
+        </div>
+      </div>
+      <p id="rxMemorizeScore" class="mt-5 text-sm font-semibold text-emerald-400">正確 0 次</p>
+    </div>
+
+    <!-- 遊戲中畫面 -->
+    <div id="reactionPlay" class="hidden flex min-h-screen flex-col items-center justify-center px-4 text-center">
+      <div class="w-full max-w-sm rounded-2xl border border-slate-700 bg-slate-900/80 px-6 py-8">
+        <p class="text-xs font-medium uppercase tracking-widest text-slate-500">你的數字</p>
+        <p id="rxPlayMyNumber" class="mt-2 font-black text-white"
+          style="font-size: clamp(4rem,25vw,8rem)">?</p>
+        <p id="rxPlayStatus" class="mt-6 text-lg font-semibold text-slate-200">注意主機螢幕！是你的數字就晃動手機！</p>
+        <p class="mt-3 text-sm text-slate-500">晃動 = 舉手</p>
+        <p id="rxPlayScore" class="mt-4 text-base font-bold text-emerald-400">正確 0 次</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- 燙手山芋 -->
+  <div id="hotPotatoScreen" class="screen-shell mx-auto hidden max-w-lg relative min-h-screen">
+    <div id="hpFlashOverlay" class="fixed inset-0 z-50 pointer-events-none opacity-0 transition-opacity duration-300"></div>
+
+    <div id="hpTutorial" class="hidden flex min-h-screen flex-col items-center justify-center px-6 text-center">
+      <button id="hpEnableShakeBtn" type="button"
+        class="hidden fixed top-4 right-4 z-50 rounded-xl border border-amber-600/60 bg-amber-600/20 px-4 py-2 text-sm font-semibold text-amber-100">
+        啟用晃動
+      </button>
+      <p id="hpCalibProgress" class="fixed bottom-4 left-0 right-0 text-center text-xs text-slate-500 z-40"></p>
+
+      <div id="hpTutorialIntro">
+        <p class="text-5xl">💣</p>
+        <h1 class="mt-5 text-4xl font-black text-white">燙手山芋</h1>
+        <p class="mt-5 text-lg text-slate-200 leading-relaxed">
+          空手每 0.5 秒 +1 分<br>拿到炸彈就停分<br>沒炸彈別亂晃！
+        </p>
+        <p class="mt-4 text-amber-300 font-semibold">來測試晃動！</p>
+        <p class="mt-5 text-slate-400 text-sm">倒數後請用力晃動手機</p>
+        <p id="hpTutorialStatus" class="mt-3 text-sm text-emerald-400 min-h-[1.5rem]"></p>
+      </div>
+
+      <div id="hpTutorialCountdown" class="hidden w-full flex flex-col items-center">
+        <p id="hpCountdownNum" class="font-black tabular-nums text-white leading-none"
+          style="font-size:clamp(6rem,40vw,14rem)">3</p>
+        <p id="hpCountdownHint" class="mt-4 text-xl text-slate-300">準備好了嗎？</p>
+        <p id="hpCountdownCalibStatus" class="mt-4 text-sm text-emerald-400 min-h-[1.5rem]"></p>
+      </div>
+
+      <div id="hpTutorialReady" class="hidden flex flex-col items-center">
+        <p class="text-6xl">🎉</p>
+        <p class="mt-5 text-xl font-semibold text-white">等待主機開始遊戲…</p>
+        <p id="hpReadyCalibStatus" class="mt-4 text-sm text-emerald-400 min-h-[1.5rem]"></p>
+      </div>
+    </div>
+
+    <div id="hpPlay" class="hidden min-h-screen flex flex-col">
+      <div id="hpPlayShell" class="flex flex-1 flex-col items-center justify-center px-4 py-8 text-center hp-mode-safe">
+        <p id="hpPenaltyFlash" class="hidden text-5xl font-black text-fuchsia-400 mb-4">-50</p>
+        <p class="text-xs uppercase tracking-widest text-slate-400">目前分數</p>
+        <p id="hpPlayScore" class="mt-2 font-black text-emerald-300 leading-none"
+          style="font-size:clamp(3rem,20vw,5rem)">0 分</p>
+        <p id="hpBombTimer" class="mt-4 font-mono text-4xl font-black text-rose-400 min-h-[3rem]"></p>
+        <p id="hpPlayStatus" class="mt-6 text-xl font-bold text-white px-2">安全！</p>
+        <p id="hpBombHint" class="mt-3 text-sm text-slate-400"></p>
+        <div class="mt-4 w-full max-w-sm rounded-xl border border-slate-700/70 bg-slate-950/50 px-3 py-2 text-left">
+          <p class="text-[11px] uppercase tracking-wider text-slate-500">炸彈清單</p>
+          <div id="hpBombList" class="mt-2 max-h-28 space-y-1 overflow-y-auto text-xs text-slate-200">
+            <p class="text-slate-500">尚未投放炸彈</p>
+          </div>
+        </div>
+        <p class="mt-6 text-xs text-slate-500">有炸彈時用力晃動傳遞</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- 平衡挑戰 -->
+  <div id="balanceScreen" class="screen-shell mx-auto hidden max-w-lg relative min-h-screen bg-slate-950">
+    <div id="balOrientPrompt"
+      class="hidden fixed inset-x-0 bottom-0 z-[60] border-t border-cyan-500/40 bg-slate-950/95 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-4 backdrop-blur">
+      <p class="mb-2 text-center text-sm font-semibold text-cyan-100">需要陀螺儀權限才能校準</p>
+      <button id="balEnableOrientBtn" type="button"
+        class="w-full rounded-2xl border-2 border-cyan-400 bg-cyan-500 py-4 text-lg font-bold text-slate-950 shadow-lg shadow-cyan-900/40">
+        📱 點擊啟用陀螺儀
+      </button>
+    </div>
+
+    <div id="balTutorial" class="hidden flex min-h-screen flex-col items-center justify-center px-6 text-center">
+      <p id="balCalibProgress" class="fixed top-4 left-0 right-0 text-center text-xs text-slate-500 z-40 pointer-events-none"></p>
+
+      <div id="balTutorialCalib" class="w-full flex flex-col items-center">
+        <p class="text-5xl">⚖️</p>
+        <h1 class="mt-4 text-3xl font-black text-white">平衡挑戰</h1>
+        <p class="mt-3 text-slate-300 text-sm leading-relaxed">
+          ① 直向拿起手機，建立遊玩握法的零點<br>
+          ② 試著傾斜，確認氣泡方向與傾斜一致<br>
+          ③ 主機開始後，傾斜控制氣泡留在安全區
+        </p>
+        <p id="balCalibStatus" class="mt-4 text-sm text-amber-300 min-h-[1.5rem]">請直向拿起手機，找好握法</p>
+        <div id="balCalibRingWrap" class="mt-6 scale-90 sm:scale-100">
+          <div id="balTutorialLevelRing" class="balance-level-ring">
+            <div class="balance-inner-ring"></div>
+            <div id="balTutorialBubble" class="balance-bubble"></div>
+          </div>
+        </div>
+        <p id="balTutorialStatus" class="mt-3 text-xs text-slate-400 min-h-[1.25rem]"></p>
+        <div id="balFlipControls" class="hidden mt-4 grid grid-cols-2 gap-2 w-full max-w-xs">
+          <button id="balFlipXBtn" type="button" aria-pressed="false"
+            class="rounded-xl border border-slate-600 bg-slate-800/80 py-2.5 text-sm font-semibold text-slate-200 transition hover:bg-slate-700/80 data-[active=true]:border-cyan-400 data-[active=true]:bg-cyan-950/50 data-[active=true]:text-cyan-100">
+            ↔ 反轉左右
+          </button>
+          <button id="balFlipYBtn" type="button" aria-pressed="false"
+            class="rounded-xl border border-slate-600 bg-slate-800/80 py-2.5 text-sm font-semibold text-slate-200 transition hover:bg-slate-700/80 data-[active=true]:border-cyan-400 data-[active=true]:bg-cyan-950/50 data-[active=true]:text-cyan-100">
+            ↕ 反轉上下
+          </button>
+        </div>
+        <button id="balConfirmCalibBtn" type="button"
+          class="hidden mt-5 w-full max-w-xs rounded-2xl bg-emerald-500 py-3.5 text-base font-bold text-slate-950 shadow-lg shadow-emerald-900/30">
+          方向正確，完成校準
+        </button>
+      </div>
+
+      <div id="balTutorialReady" class="hidden flex flex-col items-center">
+        <p class="text-6xl">🎉</p>
+        <p class="mt-5 text-xl font-semibold text-white">校準完成，等待主機開始…</p>
+        <p class="mt-3 text-sm text-emerald-400">主機按開始後倒數，即可傾斜操作</p>
+      </div>
+    </div>
+
+    <div id="balPlay" class="hidden relative min-h-screen flex flex-col items-center justify-center px-4 py-8">
+      <div id="balPlayCountdownOverlay"
+        class="hidden absolute inset-0 z-20 flex flex-col items-center justify-center bg-slate-950/85 px-6 text-center backdrop-blur-sm">
+        <p id="balPlayCountdownNum" class="font-black tabular-nums text-cyan-300 leading-none"
+          style="font-size:clamp(5rem,35vw,10rem)">3</p>
+        <p id="balPlayCountdownHint" class="mt-4 text-lg text-slate-200">準備開始…</p>
+      </div>
+      <p id="balPlayStatus" class="mb-6 text-center text-sm text-slate-400">傾斜手機移動氣泡</p>
+      <div id="balanceLevelRing" class="balance-level-ring">
+        <div id="balanceInnerRing" class="balance-inner-ring"></div>
+        <div id="balanceBubble" class="balance-bubble"></div>
+      </div>
+      <p class="mt-8 text-xs text-slate-500">氣泡越靠外圈，移動越快</p>
+    </div>
+
+    <div id="balOut" class="hidden min-h-screen flex flex-col items-center justify-center px-6 text-center">
+      <p class="text-6xl">💨</p>
+      <p class="mt-4 text-2xl font-bold text-rose-300">出局</p>
+      <p id="balOutMsg" class="mt-4 text-slate-300"></p>
+      <p class="mt-6 text-sm text-slate-500">等待本局結束…</p>
+    </div>
+  </div>
+
+  <div id="guessVideoScreen" class="screen-shell mx-auto hidden max-w-lg px-4 py-6">
+    <p id="gvPlayerRoundMeta" class="text-sm text-amber-300">第 0 / 0 題</p>
+    <h2 class="mt-2 text-2xl font-bold text-white">猜猜短片</h2>
+    <p class="mt-1 text-sm text-slate-400">你覺得這支短片最像誰的演算法推薦？</p>
+    <div id="gvCandidateList" class="mt-5 space-y-2"></div>
+    <button id="gvSubmitBtn" type="button" disabled
+      class="mt-5 w-full rounded-xl bg-emerald-500 py-3 text-lg font-bold text-slate-950 disabled:bg-slate-700 disabled:text-slate-500">
+      送出答案
+    </button>
+    <p id="gvPlayerStatus" class="mt-3 text-sm text-cyan-200"></p>
+    <div id="gvResultBox" class="mt-4 hidden rounded-xl border border-amber-700/50 bg-amber-950/20 p-4">
+      <p class="text-xs text-slate-400">本題正解</p>
+      <p id="gvCorrectAnswer" class="mt-1 text-lg font-bold text-amber-200">—</p>
+      <p id="gvMyResult" class="mt-2 text-sm text-slate-200"></p>
+    </div>
+  </div>
+
   <div id="overScreen" class="screen-shell mx-auto hidden max-w-md px-4 py-16 text-center">
     <h2 id="overTitle" class="text-2xl font-bold text-emerald-200">遊戲結束</h2>
     <p id="overMsg" class="mt-2 text-slate-300"></p>
-    <div id="overTeamResult" class="mt-6 hidden w-full"></div>
-    <p class="mt-6 text-xs font-medium uppercase tracking-wider text-slate-500">個人總分</p>
+    <p class="mt-6 text-xs font-medium uppercase tracking-wider text-slate-500">總分排行榜</p>
     <ul id="overRank" class="mx-auto mt-3 max-w-sm space-y-2 text-left text-sm"></ul>
-    <p id="overReturnHint" class="mt-6 hidden text-sm text-slate-500">即將回到派對大廳…</p>
+    <p id="overReturnHint" class="mt-6 hidden text-sm text-slate-500">等待主機結束遊戲…</p>
   </div>
 
   <script>
@@ -195,6 +473,10 @@
       const joinScreen = document.getElementById("joinScreen");
       const lobbyScreen = document.getElementById("lobbyScreen");
       const gameScreen = document.getElementById("gameScreen");
+      const reactionScreen = document.getElementById("reactionScreen");
+      const hotPotatoScreen = document.getElementById("hotPotatoScreen");
+      const balanceScreen = document.getElementById("balanceScreen");
+      const guessVideoScreen = document.getElementById("guessVideoScreen");
       const overScreen = document.getElementById("overScreen");
 
       const roomInput = document.getElementById("roomInput");
@@ -212,6 +494,20 @@
 
       const socket = io({ query: { role: "player" } });
 
+      // 初始化反應大賽玩家模組
+      if (window.ReactionPlayer) {
+        ReactionPlayer.init(socket, { screenEl: reactionScreen });
+      }
+      if (window.HotPotatoPlayer) {
+        HotPotatoPlayer.init(socket);
+      }
+      if (window.GuessVideoPlayer) {
+        GuessVideoPlayer.init(socket);
+      }
+      if (window.BalancePlayer) {
+        BalancePlayer.init(socket);
+      }
+
       let joined = false;
       let selectedAvatarId = "blue";
       let avatarsCatalog = window.PARTY_AVATARS || [];
@@ -219,7 +515,6 @@
       let roundEndsAt = 0;
       let timerId = null;
       let stream = null;
-      let lastTeamScores = { fox: 0, penguin: 0 };
       let settlementPlaying = false;
       let pendingReturnLobby = false;
       let returnLobbyTimer = null;
@@ -277,38 +572,66 @@
         return !overScreen.classList.contains("hidden");
       }
 
+      function resetShakeButton() {
+        var btn = document.getElementById("enableShakeBtn");
+        if (!btn) return;
+        btn.disabled = false;
+        btn.textContent = "啟用晃動跳躍";
+      }
+
       function onShakeEnabled() {
         shakeEnabled = true;
         var hint = document.getElementById("shakeHint");
         var btn = document.getElementById("enableShakeBtn");
         if (hint) hint.textContent = "晃動手機，讓你的小球跳起來！";
         if (btn) btn.classList.add("hidden");
+        resetShakeButton();
+      }
+
+      function updateIOSShakeUndoHint() {
+        var box = document.getElementById("iosShakeUndoHint");
+        if (!box) return;
+        var isIOS = window.ShakeDetector && ShakeDetector.isIOS();
+        box.classList.toggle("hidden", !isIOS);
       }
 
       function startLobbyShake() {
         if (!window.LobbyShake || shakeEnabled) return;
 
+        var beginShake = function () {
+          return LobbyShake.start(function () {
+            socket.emit("player:lobby_jump");
+          }).then(function (ok) {
+            if (ok) onShakeEnabled();
+            return ok;
+          });
+        };
+
         if (window.ShakeDetector && ShakeDetector.needsPermission()) {
+          if (ShakeDetector.hasPermissionGranted()) {
+            beginShake();
+            return;
+          }
+          resetShakeButton();
           var btn = document.getElementById("enableShakeBtn");
           if (btn) btn.classList.remove("hidden");
           return;
         }
 
-        LobbyShake.start(function () {
-          socket.emit("player:lobby_jump");
-        }).then(function (ok) {
-          if (ok) onShakeEnabled();
-        });
+        beginShake();
       }
 
       function stopLobbyShake() {
         shakeEnabled = false;
         if (window.LobbyShake) LobbyShake.stop();
+        resetShakeButton();
       }
 
       function showOnly(screenEl) {
-        if (screenEl === lobbyScreen) startLobbyShake();
-        else stopLobbyShake();
+        if (screenEl === lobbyScreen) {
+          updateIOSShakeUndoHint();
+          startLobbyShake();
+        } else stopLobbyShake();
 
         if (screenEl !== overScreen && screenEl !== lobbyScreen) {
           if (window.FinalSettlement) FinalSettlement.cancel();
@@ -320,7 +643,7 @@
         if (screenEl !== overScreen && !settlementPlaying) {
           clearSettlementSafetyTimer();
         }
-        [joinScreen, lobbyScreen, gameScreen, overScreen].forEach((n) => {
+        [joinScreen, lobbyScreen, gameScreen, reactionScreen, hotPotatoScreen, balanceScreen, guessVideoScreen, overScreen].forEach((n) => {
           n.classList.toggle("hidden", n !== screenEl);
           if (n === screenEl) {
             n.classList.remove("screen-enter");
@@ -345,29 +668,10 @@
         startCamera();
       }
 
-      function scheduleReturnToLobby() {
-        if (returnLobbyTimer) clearTimeout(returnLobbyTimer);
-        returnLobbyTimer = setTimeout(returnToLobbyAfterSettlement, 2000);
-      }
-
-      function finishPlayerSettlement(data) {
-        if (!settlementPlaying && !pendingReturnLobby) return;
+      function playGameSettlement(data) {
         clearSettlementSafetyTimer();
-        if (data.teamScores) {
-          lastTeamScores = {
-            fox: data.teamScores.fox != null ? data.teamScores.fox : 0,
-            penguin: data.teamScores.penguin != null ? data.teamScores.penguin : 0,
-          };
-        }
-        settlementPlaying = false;
-        scheduleReturnToLobby();
-      }
-
-      function playGameOverSettlement(data) {
-        clearSettlementSafetyTimer();
-        const prevTeamScores = { fox: lastTeamScores.fox, penguin: lastTeamScores.penguin };
         settlementPlaying = true;
-        pendingReturnLobby = true;
+        pendingReturnLobby = false;
         if (returnLobbyTimer) {
           clearTimeout(returnLobbyTimer);
           returnLobbyTimer = null;
@@ -377,28 +681,28 @@
         joinScreen.classList.add("hidden");
         lobbyScreen.classList.add("hidden");
         gameScreen.classList.add("hidden");
-        document.getElementById("overReturnHint").classList.add("hidden");
-        settlementSafetyTimer = setTimeout(function () {
-          finishPlayerSettlement(data);
-        }, 15000);
+        reactionScreen.classList.add("hidden");
+        hotPotatoScreen.classList.add("hidden");
+        balanceScreen.classList.add("hidden");
+        const hint = document.getElementById("overReturnHint");
+        hint.classList.add("hidden");
         if (!window.FinalSettlement) {
-          finishPlayerSettlement(data);
+          hint.classList.remove("hidden");
+          hint.textContent = "等待主機結束遊戲…";
           return;
         }
         FinalSettlement.animate({
           ranking: data.ranking || [],
-          teamScores: data.teamScores,
-          prevTeamScores: prevTeamScores,
           message: data.message || "",
           containers: {
             titleEl: document.getElementById("overTitle"),
             messageEl: document.getElementById("overMsg"),
-            teamEl: document.getElementById("overTeamResult"),
             listEl: document.getElementById("overRank"),
-            ctaEl: document.getElementById("overReturnHint"),
+            ctaEl: hint,
           },
           onComplete: function () {
-            finishPlayerSettlement(data);
+            hint.classList.remove("hidden");
+            hint.textContent = "等待主機結束遊戲…";
           },
         });
       }
@@ -443,44 +747,6 @@
         socket.emit("player:update_profile", {
           name: lobbyNameInput.value.trim(),
           avatarId: selectedAvatarId,
-        });
-      });
-
-      let myTeam = null;
-      const TEAM_META = {
-        fox:     { name: "狐狸隊", emoji: "🦊", border: "border-orange-400", text: "text-orange-300" },
-        penguin: { name: "企鵝隊", emoji: "🐧", border: "border-sky-400",    text: "text-sky-300"    },
-      };
-
-      function updateTeamUI(team) {
-        myTeam = team;
-        const foxBtn     = document.getElementById("teamFoxBtn");
-        const penguinBtn = document.getElementById("teamPenguinBtn");
-        const label      = document.getElementById("myTeamLabel");
-        const warning    = document.getElementById("teamWarning");
-        [foxBtn, penguinBtn].forEach((btn) => {
-          const t = btn.dataset.team;
-          const meta = TEAM_META[t];
-          btn.classList.toggle(meta.border, team === t);
-          btn.classList.toggle("border-slate-700", team !== t);
-        });
-        if (team && TEAM_META[team]) {
-          const m = TEAM_META[team];
-          label.textContent = `目前隊伍：${m.emoji} ${m.name}`;
-          label.className = `mt-3 text-center text-sm font-semibold ${m.text}`;
-          warning.classList.add("hidden");
-        } else {
-          label.textContent = "尚未選擇隊伍";
-          label.className = "mt-3 text-center text-sm text-slate-400";
-          warning.classList.remove("hidden");
-        }
-      }
-
-      document.querySelectorAll(".team-btn").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          const team = btn.dataset.team;
-          socket.emit("player:select_team", { team });
-          updateTeamUI(team);
         });
       });
 
@@ -569,6 +835,9 @@
       socket.on("player:init", (d) => {
         joined = true;
         myPlayerId = d.playerId;
+        if (window.HotPotatoPlayer) HotPotatoPlayer.setPlayerId(myPlayerId);
+        if (window.GuessVideoPlayer) GuessVideoPlayer.setPlayerId(myPlayerId);
+        if (window.BalancePlayer) BalancePlayer.setPlayerId(myPlayerId);
         if (d.avatars && d.avatars.length) avatarsCatalog = d.avatars;
         selectedAvatarId = d.avatarId || selectedAvatarId;
         updateProfilePreview(d.name, d.avatarEmoji, d.avatarColor);
@@ -577,7 +846,6 @@
         document.getElementById("waitCap").textContent = "最多 " + (d.maxPlayers || 30) + " 人";
         showOnly(lobbyScreen);
         renderAvatarPicker(lobbyAvatarGrid, (a) => updateProfilePreview(lobbyNameInput.value, a.emoji, a.color));
-        updateTeamUI(myTeam);
         startCamera();
       });
 
@@ -590,12 +858,6 @@
 
       socket.on("lobby:update", (data) => {
         if (!joined) return;
-        if (data.teamScores && !settlementPlaying) {
-          lastTeamScores = {
-            fox: data.teamScores.fox != null ? data.teamScores.fox : 0,
-            penguin: data.teamScores.penguin != null ? data.teamScores.penguin : 0,
-          };
-        }
         if (data.phase === "lobby" && !settlementPlaying && !isOverScreenVisible()) {
           showOnly(lobbyScreen);
           renderLobbyPlayers(data.players);
@@ -603,7 +865,6 @@
           if (me) {
             selectedAvatarId = me.avatarId;
             updateProfilePreview(me.name, me.avatarEmoji, me.avatarColor);
-            if (me.team !== myTeam) updateTeamUI(me.team);
           }
         } else if (data.phase === "lobby" && settlementPlaying) {
           renderLobbyPlayers(data.players);
@@ -636,6 +897,35 @@
           "第 " + payload.roundDisplay + " / " + payload.totalRounds + " 關";
       });
 
+      // 反應大賽玩家事件 — 切換到 reactionScreen（UI 由 reaction-player.js 管理）
+      socket.on("reaction:tutorial_start", () => {
+        stopLobbyShake();
+        showOnly(reactionScreen);
+      });
+
+      socket.on("reaction:numbers_assign", () => showOnly(reactionScreen));
+      socket.on("reaction:round_start", () => showOnly(reactionScreen));
+
+      socket.on("hotpotato:tutorial_start", () => {
+        stopLobbyShake();
+        showOnly(hotPotatoScreen);
+      });
+      socket.on("hotpotato:game_start", () => showOnly(hotPotatoScreen));
+      socket.on("hotpotato:state", () => showOnly(hotPotatoScreen));
+
+      socket.on("balance:tutorial_start", () => {
+        stopLobbyShake();
+        showOnly(balanceScreen);
+      });
+      socket.on("balance:game_start", () => showOnly(balanceScreen));
+
+      socket.on("guessvideo:game_start", () => {
+        stopLobbyShake();
+        showOnly(guessVideoScreen);
+      });
+      socket.on("guessvideo:round_open", () => showOnly(guessVideoScreen));
+      socket.on("guessvideo:round_result", () => showOnly(guessVideoScreen));
+
       socket.on("capture:ack", (ack) => {
         const best = ack.bestRgb || ack.rgb;
         const hex = rgbToHex(best.r, best.g, best.b);
@@ -663,20 +953,24 @@
         document.getElementById("readyBar").classList.add("hidden");
       });
 
-      socket.on("game:over", (data) => {
+      socket.on("game:settlement", (data) => {
         if (timerId) clearInterval(timerId);
         if (stream) {
           stream.getTracks().forEach((t) => t.stop());
           stream = null;
         }
-        playGameOverSettlement(data);
+        if (window.ReactionShake) ReactionShake.stopAll();
+        if (window.HotPotatoPlayer) HotPotatoPlayer.stop();
+        if (window.BalancePlayer) BalancePlayer.stop();
+        if (window.GuessVideoPlayer) GuessVideoPlayer.stop();
+        playGameSettlement(data);
       });
 
       socket.on("party:return_lobby", () => {
-        if (settlementPlaying) {
-          pendingReturnLobby = true;
-          return;
-        }
+        clearSettlementSafetyTimer();
+        settlementPlaying = false;
+        pendingReturnLobby = false;
+        if (window.FinalSettlement) FinalSettlement.cancel();
         if (returnLobbyTimer) {
           clearTimeout(returnLobbyTimer);
           returnLobbyTimer = null;
@@ -688,6 +982,22 @@
         showJoinError("房間已關閉");
         showOnly(joinScreen);
         joined = false;
+      });
+
+      socket.on("room:kicked", (d) => {
+        stopLobbyShake();
+        if (window.ReactionShake) ReactionShake.stopAll();
+        if (window.HotPotatoPlayer) HotPotatoPlayer.stop();
+        if (window.BalancePlayer) BalancePlayer.stop();
+        if (window.GuessVideoPlayer) GuessVideoPlayer.stop();
+        if (stream) {
+          stream.getTracks().forEach((t) => t.stop());
+          stream = null;
+        }
+        showJoinError((d && d.message) || "已被請出大廳");
+        showOnly(joinScreen);
+        joined = false;
+        myPlayerId = null;
       });
 
     })();

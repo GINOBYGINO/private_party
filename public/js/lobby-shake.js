@@ -113,6 +113,7 @@ class ShakeDetector {
    * ⚠️ iOS 注意：若 ShakeDetector.needsPermission() 為 true，
    *    此方法必須在使用者點擊事件（click handler）中直接呼叫，
    *    否則系統不會彈出授權視窗。
+   *    同一分頁內已授權過時請勿再呼叫 requestPermission()（Promise 可能永不 resolve）。
    */
   start() {
     if (this._listening) return Promise.resolve(true);
@@ -127,9 +128,23 @@ class ShakeDetector {
 
     // iOS 13+ Safari 需要動態申請權限
     if (ShakeDetector.needsPermission()) {
-      return DeviceMotionEvent.requestPermission()
-        .then(state => (state === 'granted' ? attach() : false))
+      if (ShakeDetector.hasPermissionGranted()) {
+        return Promise.resolve(attach());
+      }
+
+      const permPromise = DeviceMotionEvent.requestPermission()
+        .then(state => {
+          if (state !== 'granted') return false;
+          ShakeDetector.markPermissionGranted();
+          return attach();
+        })
         .catch(() => false);
+
+      const timeoutPromise = new Promise(resolve => {
+        setTimeout(() => resolve(false), 10000);
+      });
+
+      return Promise.race([permPromise, timeoutPromise]);
     }
 
     // Android、桌機等其他環境直接附加監聽器
@@ -155,6 +170,32 @@ class ShakeDetector {
       typeof DeviceMotionEvent !== 'undefined' &&
       typeof DeviceMotionEvent.requestPermission === 'function'
     );
+  }
+
+  /** 本頁是否已取得 DeviceMotion 授權（iOS 同一分頁內可重複 attach） */
+  static hasPermissionGranted() {
+    if (ShakeDetector._permissionGranted) return true;
+    try {
+      if (sessionStorage.getItem('dmotion_granted') === '1') {
+        ShakeDetector._permissionGranted = true;
+        return true;
+      }
+    } catch (_) { /* private mode */ }
+    return false;
+  }
+
+  static markPermissionGranted() {
+    ShakeDetector._permissionGranted = true;
+    try {
+      sessionStorage.setItem('dmotion_granted', '1');
+    } catch (_) { /* private mode */ }
+  }
+
+  static _permissionGranted = false;
+
+  /** 是否為 iPhone / iPad / iPod（Safari 晃動跳躍相關提示用） */
+  static isIOS() {
+    return /iPhone|iPod|iPad/i.test(navigator.userAgent);
   }
 }
 
